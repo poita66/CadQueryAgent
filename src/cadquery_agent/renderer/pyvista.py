@@ -20,7 +20,10 @@ class ViewType(str, Enum):
 
 
 # Camera positions for each view type (position, focal_point, up_vector)
-VIEW_CAMERAS: dict[ViewType, tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]] = {
+VIEW_CAMERAS: dict[
+    ViewType,
+    tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]],
+] = {
     ViewType.FRONT: ((0, -1, 0), (0, 0, 0), (0, 0, 1)),
     ViewType.RIGHT: ((1, 0, 0), (0, 0, 0), (0, 0, 1)),
     ViewType.TOP: ((0, 0, 1), (0, 0, 0), (0, 1, 0)),
@@ -50,16 +53,48 @@ class PyVistaRenderer:
         # Enable off-screen rendering
         pv.OFF_SCREEN = True
 
+    def _extract_shapes(self, cq_object: Any) -> list[Any]:
+        """
+        Normalize input to a list of shapes for rendering.
+
+        Handles:
+        - Single Workplane → [workplane]
+        - cq.Assembly → convert to compound
+        """
+        if hasattr(cq_object, "toCompound"):
+            # cq.Assembly - convert to single compound for efficient rendering
+            try:
+                compound = cq_object.toCompound()
+                return [compound]
+            except Exception:
+                return [cq_object]
+        else:
+            return [cq_object]
+
+    def _get_occ_shape(self, cq_object: Any) -> Any:
+        """
+        Extract the underlying OCC shape from various CadQuery object types.
+
+        Handles Workplane, Shape, Compound, and raw OCC shapes.
+        """
+        # Try .val() first (works for Workplane with single solid)
+        if hasattr(cq_object, "val"):
+            try:
+                shape = cq_object.val()
+            except (ValueError, StopIteration):
+                # Workplane might be empty or have issues
+                raise ValueError("Workplane has no geometry")
+        else:
+            shape = cq_object
+
+        # Get the wrapped OCC shape
+        return shape.wrapped if hasattr(shape, "wrapped") else shape
+
     def _cadquery_to_mesh(self, cq_object: Any) -> pv.PolyData:
         """Convert a CadQuery object to a PyVista mesh using OCC tessellation."""
         try:
             # Get the underlying OCC shape
-            if hasattr(cq_object, 'val'):
-                shape = cq_object.val()
-            else:
-                shape = cq_object
-
-            occ_shape = shape.wrapped if hasattr(shape, 'wrapped') else shape
+            occ_shape = self._get_occ_shape(cq_object)
 
             # Use OCC's incremental mesh tessellation
             from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -74,8 +109,8 @@ class PyVistaRenderer:
                 occ_shape,
                 0.01,  # Linear deflection (mm)
                 False,  # Relative deflection flag
-                0.1,   # Angular deflection (radians, ~6 degrees)
-                False  # In parallel
+                0.1,  # Angular deflection (radians, ~6 degrees)
+                False,  # In parallel
             )
             mesh_algo.Perform()
 
@@ -114,14 +149,29 @@ class PyVistaRenderer:
                     # OCC uses 1-based indexing, PyVista uses 0-based
                     # Also need to adjust for face orientation
                     if face.Orientation() == 1:  # TopAbs_REVERSED
-                        all_faces.append([3, vertex_offset + n1 - 1, vertex_offset + n3 - 1, vertex_offset + n2 - 1])
+                        all_faces.append(
+                            [
+                                3,
+                                vertex_offset + n1 - 1,
+                                vertex_offset + n3 - 1,
+                                vertex_offset + n2 - 1,
+                            ]
+                        )
                     else:
-                        all_faces.append([3, vertex_offset + n1 - 1, vertex_offset + n2 - 1, vertex_offset + n3 - 1])
+                        all_faces.append(
+                            [
+                                3,
+                                vertex_offset + n1 - 1,
+                                vertex_offset + n2 - 1,
+                                vertex_offset + n3 - 1,
+                            ]
+                        )
 
                 vertex_offset += n_nodes
 
             # Create PyVista mesh
             import numpy as np
+
             vertices = np.array(all_vertices)
             faces = np.hstack(all_faces)
             mesh = pv.PolyData(vertices, faces=faces)
@@ -136,6 +186,7 @@ class PyVistaRenderer:
 
             try:
                 import cadquery as cq
+
                 cq.exporters.export(
                     cq_object,
                     temp_path,
@@ -162,16 +213,11 @@ class PyVistaRenderer:
         try:
             import math
 
-            # Get the underlying shape
-            if hasattr(cq_object, 'val'):
-                shape = cq_object.val()
-            elif hasattr(cq_object, 'wrapped'):
-                shape = cq_object
-            else:
+            # Get the underlying OCC shape
+            try:
+                occ_shape = self._get_occ_shape(cq_object)
+            except (ValueError, AttributeError):
                 return None
-
-            # Get the OCC shape
-            occ_shape = shape.wrapped if hasattr(shape, 'wrapped') else shape
 
             # Import OCC modules
             from OCP.BRep import BRep_Tool
@@ -193,6 +239,7 @@ class PyVistaRenderer:
             # Iterate over all edges (using IndexedMapOfShape to avoid duplicates)
             from OCP.TopoDS import TopoDS
             from OCP.TopTools import TopTools_IndexedMapOfShape
+
             edge_map = TopTools_IndexedMapOfShape()
             TopExp.MapShapes_s(occ_shape, TopAbs_EDGE, edge_map)
 
@@ -340,15 +387,18 @@ class PyVistaRenderer:
         Render a CadQuery object from a specific view angle.
 
         Args:
-            cq_object: CadQuery Workplane or Shape object
+            cq_object: CadQuery Workplane or Assembly
             view: The view angle to render from
             output_path: Optional path to save the image
 
         Returns:
             PNG image data as bytes
         """
-        # Convert to mesh for surface rendering
-        mesh = self._cadquery_to_mesh(cq_object)
+        # Extract shape (handles Workplane or Assembly)
+        shapes = self._extract_shapes(cq_object)
+
+        # Convert to mesh
+        mesh = self._cadquery_to_mesh(shapes[0])
 
         # Create plotter
         plotter = pv.Plotter(off_screen=True, window_size=self.resolution)
@@ -370,7 +420,8 @@ class PyVistaRenderer:
 
         # Add topological edges (real CAD edges, not mesh triangulation)
         if self.show_edges:
-            topo_edges = self._extract_topological_edges(cq_object)
+            # Extract edges from shape
+            topo_edges = self._extract_topological_edges(shapes[0])
 
             if topo_edges is not None and topo_edges.n_points > 0:
                 # Use actual CAD topology edges
@@ -438,6 +489,7 @@ class PyVistaRenderer:
 
         # Convert to PNG bytes
         from PIL import Image
+
         pil_image = Image.fromarray(img)
         buffer = io.BytesIO()
         pil_image.save(buffer, format="PNG")

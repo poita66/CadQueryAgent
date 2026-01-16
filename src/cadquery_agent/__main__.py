@@ -176,10 +176,16 @@ def export(project_id: str, export_format: str, output: str | None) -> None:
     import cadquery as cq
 
     try:
+        # Handle Assembly by converting to compound
+        export_obj = result.result
+        if hasattr(export_obj, "toCompound"):
+            # Assembly - convert to compound for export
+            export_obj = export_obj.toCompound()
+
         if export_format == "step":
-            cq.exporters.export(result.result, str(output_path), exportType="STEP")
+            cq.exporters.export(export_obj, str(output_path), exportType="STEP")
         elif export_format == "stl":
-            cq.exporters.export(result.result, str(output_path), exportType="STL")
+            cq.exporters.export(export_obj, str(output_path), exportType="STL")
         elif export_format == "py":
             output_path.write_text(project.current_code)
 

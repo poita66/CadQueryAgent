@@ -33,9 +33,7 @@ class AnthropicClient(BaseLLMClient):
             try:
                 import anthropic
             except ImportError:
-                raise ImportError(
-                    "anthropic package required. Install with: pip install anthropic"
-                )
+                raise ImportError("anthropic package required. Install with: pip install anthropic")
             self._client = anthropic.Anthropic(
                 api_key=self.api_key,
                 base_url=self.base_url,
@@ -65,28 +63,35 @@ class AnthropicClient(BaseLLMClient):
         for msg in messages:
             content: list[dict[str, Any]] = []
 
-            # Add images first
-            for image_bytes in msg.images:
-                content.append({
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": self.encode_image(image_bytes),
-                    },
-                })
+            # Add images first (if any)
+            if msg.images:
+                for image_bytes in msg.images:
+                    content.append(
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "image/png",
+                                "data": self.encode_image(image_bytes),
+                            },
+                        }
+                    )
 
             # Add text content
             if msg.content:
-                content.append({
-                    "type": "text",
-                    "text": msg.content,
-                })
+                content.append(
+                    {
+                        "type": "text",
+                        "text": msg.content,
+                    }
+                )
 
-            anthropic_messages.append({
-                "role": msg.role,
-                "content": content,
-            })
+            anthropic_messages.append(
+                {
+                    "role": msg.role,
+                    "content": content,
+                }
+            )
 
         # Call API (sync for now, can be made async with httpx)
         response = client.messages.create(

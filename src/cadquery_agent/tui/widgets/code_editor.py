@@ -34,10 +34,7 @@ class CodeDisplay(Static):
             self.update("[dim]No code yet[/dim]")
             return
         lines = code.split("\n")
-        numbered_lines = [
-            f"{i+1:3d} │ {line}"
-            for i, line in enumerate(lines)
-        ]
+        numbered_lines = [f"{i + 1:3d} │ {line}" for i, line in enumerate(lines)]
         self.update("\n".join(numbered_lines))
 
     def set_code(self, code: str) -> None:
@@ -123,6 +120,10 @@ class CodePanel(VerticalScroll):
         padding: 0 1;
         height: 1;
     }
+
+    CodePanel.editing > .code-header {
+        background: $accent;
+    }
     """
 
     def __init__(
@@ -153,6 +154,62 @@ class CodePanel(VerticalScroll):
         """Initialize error display on mount."""
         if self._error:
             self.set_error(self._error)
+
+    @property
+    def editable(self) -> bool:
+        """Get current editable state."""
+        return self._editable
+
+    @editable.setter
+    def editable(self, value: bool) -> None:
+        """Set editable state and swap widgets."""
+        if value == self._editable:
+            return
+        self._editable = value
+        self._swap_editor_widget()
+
+    def _swap_editor_widget(self) -> None:
+        """Swap between CodeDisplay and CodeEditor."""
+        # Get current code before removing widget
+        self._code = self.get_code()
+
+        # Update header style
+        try:
+            header = self.query_one(".code-header", Static)
+            if self._editable:
+                header.update("CadQuery Code [Edit Mode]")
+                self.add_class("editing")
+            else:
+                header.update("CadQuery Code")
+                self.remove_class("editing")
+        except Exception:
+            pass
+
+        # Remove current editor/display widget
+        try:
+            if self._editable:
+                # Was display, now editor - remove display
+                old_widget = self.query_one("#code-display", CodeDisplay)
+            else:
+                # Was editor, now display - remove editor
+                old_widget = self.query_one("#code-editor", CodeEditor)
+            old_widget.remove()
+        except Exception:
+            pass
+
+        # Mount new widget after header
+        try:
+            header = self.query_one(".code-header", Static)
+            if self._editable:
+                new_widget = CodeEditor(self._code, id="code-editor")
+            else:
+                new_widget = CodeDisplay(self._code, id="code-display")
+            self.mount(new_widget, after=header)
+            # Focus the editor if we switched to edit mode
+            if self._editable:
+                new_widget.focus()
+        except Exception:
+            pass
 
     def set_code(self, code: str) -> None:
         """Update the displayed code."""

@@ -34,9 +34,7 @@ class OllamaClient(BaseLLMClient):
             LLMResponse with generated code
         """
         # Build messages in Ollama format
-        ollama_messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt}
-        ]
+        ollama_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
 
         for msg in messages:
             message_dict: dict[str, Any] = {
@@ -46,9 +44,7 @@ class OllamaClient(BaseLLMClient):
 
             # Add images if present
             if msg.images:
-                message_dict["images"] = [
-                    self.encode_image(img) for img in msg.images
-                ]
+                message_dict["images"] = [self.encode_image(img) for img in msg.images]
 
             ollama_messages.append(message_dict)
 

@@ -164,7 +164,7 @@ class Project:
         """Rollback to the currently viewed iteration, removing later ones."""
         if self.iterations and not self.is_viewing_latest:
             idx = self.viewed_index
-            self.iterations = self.iterations[:idx + 1]
+            self.iterations = self.iterations[: idx + 1]
             self._viewed_index = -1  # Now viewing latest
             self.updated_at = datetime.now()
 

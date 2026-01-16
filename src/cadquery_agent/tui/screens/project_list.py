@@ -50,7 +50,9 @@ class ProjectListScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield Static("Saved Projects (Enter to load, D to delete, Esc to go back)", id="list-header")
+        yield Static(
+            "Saved Projects (Enter to load, D to delete, Esc to go back)", id="list-header"
+        )
         yield DataTable(id="project-table")
         yield Footer()
 

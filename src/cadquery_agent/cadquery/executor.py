@@ -9,38 +9,39 @@ import sys
 import time
 import traceback
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from multiprocessing import Queue
+from typing import Any
 
 # Allowed modules for CadQuery code execution
-ALLOWED_MODULES = frozenset({
-    "cadquery",
-    "cq",
-    "math",
-    "numpy",
-    "np",
-})
+ALLOWED_MODULES = frozenset(
+    {
+        "cadquery",
+        "cq",
+        "math",
+        "numpy",
+        "np",
+    }
+)
 
 # Dangerous built-in functions to block
-BLOCKED_BUILTINS = frozenset({
-    "eval",
-    "exec",
-    "compile",
-    "open",
-    "input",
-    "__import__",
-    "breakpoint",
-    "globals",
-    "locals",
-    "vars",
-    "dir",
-    "getattr",
-    "setattr",
-    "delattr",
-    "hasattr",
-})
+BLOCKED_BUILTINS = frozenset(
+    {
+        "eval",
+        "exec",
+        "compile",
+        "open",
+        "input",
+        "__import__",
+        "breakpoint",
+        "globals",
+        "locals",
+        "vars",
+        "dir",
+        "getattr",
+        "setattr",
+        "delattr",
+        "hasattr",
+    }
+)
 
 
 @dataclass
@@ -52,11 +53,19 @@ class ExecutionResult:
     error: str | None = None
     error_line: int | None = None
     execution_time_ms: int = 0
+    # Internal: process reference for continue/kill (not serializable)
+    _process: Any = None
+    _result_queue: Any = None
 
     @property
     def has_result(self) -> bool:
         """Check if execution produced a valid result."""
         return self.success and self.result is not None
+
+    @property
+    def is_timed_out(self) -> bool:
+        """Check if execution timed out but process is still running."""
+        return self._process is not None and self._process.is_alive()
 
 
 class ImportValidator(ast.NodeVisitor):
@@ -86,9 +95,7 @@ class ImportValidator(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         # Check for __import__ calls
         if isinstance(node.func, ast.Name) and node.func.id == "__import__":
-            self.violations.append(
-                f"Line {node.lineno}: __import__ is not allowed"
-            )
+            self.violations.append(f"Line {node.lineno}: __import__ is not allowed")
         self.generic_visit(node)
 
 
@@ -125,18 +132,24 @@ class CadQueryExecutor:
 
         return errors
 
-    def execute(self, code: str) -> ExecutionResult:
+    def execute(
+        self,
+        code: str,
+        timeout_override: float | None = None,
+    ) -> ExecutionResult:
         """
         Execute CadQuery code in an isolated subprocess.
 
         Args:
             code: The CadQuery Python code to execute.
                   Must assign result to a variable named 'result'.
+            timeout_override: Optional timeout override (for extended waiting).
 
         Returns:
             ExecutionResult with success status, result object or error details.
         """
         start_time = time.time()
+        timeout = timeout_override if timeout_override is not None else self.timeout_seconds
 
         # Validate syntax first
         validation_errors = self.validate_syntax(code)
@@ -155,17 +168,16 @@ class CadQueryExecutor:
         )
 
         process.start()
-        process.join(timeout=self.timeout_seconds)
+        process.join(timeout=timeout)
 
         if process.is_alive():
-            process.terminate()
-            process.join(timeout=1.0)
-            if process.is_alive():
-                process.kill()
+            # Return with timed_out flag but don't kill yet
             return ExecutionResult(
                 success=False,
-                error=f"Execution timed out after {self.timeout_seconds} seconds",
+                error=f"Execution timed out after {timeout:.0f} seconds",
                 execution_time_ms=int((time.time() - start_time) * 1000),
+                _process=process,  # Keep process reference for continue/kill
+                _result_queue=result_queue,
             )
 
         # Get result from queue
@@ -202,6 +214,85 @@ class CadQueryExecutor:
                 execution_time_ms=execution_time_ms,
             )
 
+    def continue_waiting(
+        self,
+        result: ExecutionResult,
+        additional_seconds: float = 30.0,
+    ) -> ExecutionResult:
+        """
+        Continue waiting for a timed-out execution.
+
+        Args:
+            result: The ExecutionResult with timed_out status.
+            additional_seconds: Additional time to wait.
+
+        Returns:
+            Updated ExecutionResult.
+        """
+        process = getattr(result, "_process", None)
+        result_queue = getattr(result, "_result_queue", None)
+
+        if not process or not process.is_alive():
+            return result  # Already finished or killed
+
+        start_time = time.time()
+        process.join(timeout=additional_seconds)
+
+        if process.is_alive():
+            # Still running, return updated timeout result
+            total_time = result.execution_time_ms + int((time.time() - start_time) * 1000)
+            return ExecutionResult(
+                success=False,
+                error=f"Execution still running after {total_time / 1000:.0f} seconds",
+                execution_time_ms=total_time,
+                _process=process,
+                _result_queue=result_queue,
+            )
+
+        # Process finished
+        total_time = result.execution_time_ms + int((time.time() - start_time) * 1000)
+
+        if result_queue.empty():
+            return ExecutionResult(
+                success=False,
+                error="Execution failed without producing a result",
+                execution_time_ms=total_time,
+            )
+
+        result_data = result_queue.get()
+
+        if result_data.get("success"):
+            try:
+                result_obj = pickle.loads(result_data["result_pickle"])
+                return ExecutionResult(
+                    success=True,
+                    result=result_obj,
+                    execution_time_ms=total_time,
+                )
+            except Exception as e:
+                return ExecutionResult(
+                    success=False,
+                    error=f"Failed to deserialize result: {e}",
+                    execution_time_ms=total_time,
+                )
+        else:
+            return ExecutionResult(
+                success=False,
+                error=result_data.get("error", "Unknown error"),
+                error_line=result_data.get("error_line"),
+                execution_time_ms=total_time,
+            )
+
+    @staticmethod
+    def kill_execution(result: ExecutionResult) -> None:
+        """Kill a running execution process."""
+        process = getattr(result, "_process", None)
+        if process and process.is_alive():
+            process.terminate()
+            process.join(timeout=1.0)
+            if process.is_alive():
+                process.kill()
+
     @staticmethod
     def _execute_in_subprocess(
         code: str,
@@ -209,8 +300,9 @@ class CadQueryExecutor:
     ) -> None:
         """Execute code in subprocess with restricted namespace."""
         try:
-            import cadquery as cq
             import math
+
+            import cadquery as cq
             import numpy as np
 
             # Pre-loaded modules for the namespace
@@ -245,7 +337,8 @@ class CadQueryExecutor:
             # Build safe builtins with our custom __import__
             builtins_dict = __builtins__ if isinstance(__builtins__, dict) else vars(__builtins__)
             safe_builtins = {
-                k: v for k, v in builtins_dict.items()
+                k: v
+                for k, v in builtins_dict.items()
                 if k not in BLOCKED_BUILTINS and not k.startswith("_")
             }
             safe_builtins["__import__"] = safe_import
@@ -256,28 +349,43 @@ class CadQueryExecutor:
 
             # Check for result
             if "result" not in safe_namespace:
-                result_queue.put({
-                    "success": False,
-                    "error": "Code must assign output to a variable named 'result'",
-                })
+                result_queue.put(
+                    {
+                        "success": False,
+                        "error": "Code must assign output to a variable named 'result'",
+                    }
+                )
                 return
 
             result = safe_namespace["result"]
 
-            # Verify it's a CadQuery object
-            if not hasattr(result, "val"):
-                result_queue.put({
-                    "success": False,
-                    "error": f"Result must be a CadQuery Workplane, got {type(result).__name__}",
-                })
+            # Verify it's a valid CadQuery result type
+            # Supported: single Workplane or Assembly
+            if hasattr(result, "objects") and hasattr(result, "add"):
+                # cq.Assembly has 'objects' dict and 'add' method
+                pass  # Valid Assembly
+            elif hasattr(result, "val"):
+                pass  # Single Workplane
+            else:
+                result_type = type(result).__name__
+                result_queue.put(
+                    {
+                        "success": False,
+                        "error": (
+                            f"Result must be a cq.Workplane or cq.Assembly, got {result_type}"
+                        ),
+                    }
+                )
                 return
 
             # Serialize the result
             result_pickle = pickle.dumps(result)
-            result_queue.put({
-                "success": True,
-                "result_pickle": result_pickle,
-            })
+            result_queue.put(
+                {
+                    "success": True,
+                    "result_pickle": result_pickle,
+                }
+            )
 
         except Exception as e:
             # Extract line number if available
@@ -288,11 +396,13 @@ class CadQueryExecutor:
                     error_line = frame.lineno
                     break
 
-            result_queue.put({
-                "success": False,
-                "error": f"{type(e).__name__}: {e}",
-                "error_line": error_line,
-            })
+            result_queue.put(
+                {
+                    "success": False,
+                    "error": f"{type(e).__name__}: {e}",
+                    "error_line": error_line,
+                }
+            )
 
 
 def execute_cadquery(code: str, timeout: float = 30.0) -> ExecutionResult:

@@ -12,7 +12,7 @@ class LLMMessage:
 
     role: str  # "user" or "assistant"
     content: str
-    images: list[bytes] = field(default_factory=list)
+    images: list[bytes] | None = None  # None = no images (not even empty array)
 
 
 @dataclass
@@ -94,12 +94,15 @@ def create_llm_client(
 
     if provider == "anthropic":
         from cadquery_agent.llm.anthropic import AnthropicClient
+
         return AnthropicClient(model=model, api_key=api_key, base_url=base_url)
     elif provider == "openai":
         from cadquery_agent.llm.openai import OpenAIClient
+
         return OpenAIClient(model=model, api_key=api_key, base_url=base_url)
     elif provider == "ollama":
         from cadquery_agent.llm.ollama import OllamaClient
+
         return OllamaClient(model=model, base_url=base_url or "http://localhost:11434")
     else:
         raise ValueError(f"Unsupported LLM provider: {provider}")

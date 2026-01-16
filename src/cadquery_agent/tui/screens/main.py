@@ -1,7 +1,5 @@
 """Main TUI screen for the CadQuery Agent."""
 
-from pathlib import Path
-
 from textual.app import ComposeResult
 from textual.containers import Horizontal
 from textual.screen import Screen
@@ -165,10 +163,17 @@ class MainScreen(Screen):
     def action_toggle_edit(self) -> None:
         """Toggle code edit mode."""
         self._edit_mode = not self._edit_mode
-        # Remount code panel with new edit state
         code_panel = self.query_one("#code-panel", CodePanel)
         code_panel.editable = self._edit_mode
-        code_panel.refresh()
+        if self._edit_mode:
+            self.app.notify("Edit mode enabled - modify the code and press Ctrl+E to exit")
+        else:
+            # Get edited code and update project
+            edited_code = code_panel.get_code()
+            if edited_code != self.project.current_code:
+                self.app.notify("Code modified - use /render to re-render")
+            else:
+                self.app.notify("Edit mode disabled")
 
     def action_help(self) -> None:
         """Show help screen."""

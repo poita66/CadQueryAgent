@@ -33,9 +33,7 @@ class OpenAIClient(BaseLLMClient):
             try:
                 import openai
             except ImportError:
-                raise ImportError(
-                    "openai package required. Install with: pip install openai"
-                )
+                raise ImportError("openai package required. Install with: pip install openai")
             self._client = openai.AsyncOpenAI(
                 api_key=self.api_key,
                 base_url=self.base_url,
@@ -60,40 +58,47 @@ class OpenAIClient(BaseLLMClient):
         client = self._get_client()
 
         # Build messages in OpenAI format
-        openai_messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt}
-        ]
+        openai_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
 
         for msg in messages:
             content: list[dict[str, Any]] = []
 
-            # Add images
-            for image_bytes in msg.images:
-                content.append({
-                    "type": "image_url",
-                    "image_url": {
-                        "url": f"data:image/png;base64,{self.encode_image(image_bytes)}",
-                    },
-                })
+            # Add images (if any)
+            if msg.images:
+                for image_bytes in msg.images:
+                    content.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:image/png;base64,{self.encode_image(image_bytes)}",
+                            },
+                        }
+                    )
 
             # Add text content
             if msg.content:
-                content.append({
-                    "type": "text",
-                    "text": msg.content,
-                })
+                content.append(
+                    {
+                        "type": "text",
+                        "text": msg.content,
+                    }
+                )
 
             # OpenAI accepts string content for simple messages
             if len(content) == 1 and content[0]["type"] == "text":
-                openai_messages.append({
-                    "role": msg.role,
-                    "content": msg.content,
-                })
+                openai_messages.append(
+                    {
+                        "role": msg.role,
+                        "content": msg.content,
+                    }
+                )
             else:
-                openai_messages.append({
-                    "role": msg.role,
-                    "content": content,
-                })
+                openai_messages.append(
+                    {
+                        "role": msg.role,
+                        "content": content,
+                    }
+                )
 
         # Call API (async)
         response = await client.chat.completions.create(

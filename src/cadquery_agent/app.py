@@ -1,14 +1,22 @@
 """Main CadQuery Agent TUI application."""
 
+import asyncio
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.command import Hit, Hits, Provider
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Static
 
-from cadquery_agent.cadquery.executor import CadQueryExecutor
+if TYPE_CHECKING:
+    from cadquery_agent.app import CadQueryAgentApp
+
+from cadquery_agent.cadquery.executor import CadQueryExecutor, ExecutionResult
 from cadquery_agent.config import Settings, get_settings
 from cadquery_agent.llm.client import LLMClient, LLMMessage, create_llm_client
 from cadquery_agent.llm.prompts import (
@@ -27,7 +35,7 @@ from cadquery_agent.models import Project, ViewType
 from cadquery_agent.renderer.pyvista import PyVistaRenderer
 from cadquery_agent.storage.project import ProjectStorage
 from cadquery_agent.tui.screens.main import MainScreen
-from cadquery_agent.tui.widgets import InputPrompt, ProgressDialog
+from cadquery_agent.tui.widgets import InputPrompt, ProgressDialog, TimeoutDialog
 
 
 class HelpScreen(Screen):
@@ -90,10 +98,81 @@ Press ESC or Q to return.
         yield Footer()
 
 
+class CadQueryCommands(Provider):
+    """Command provider for CadQuery Agent commands."""
+
+    async def search(self, query: str) -> Hits:
+        """Search for commands matching the query."""
+        # Keyboard shortcut commands (name, shortcut, action, description)
+        shortcut_commands = [
+            ("Re-render", "F5", "rerender", "Re-render current code without calling LLM"),
+            ("Regenerate", "Ctrl+R", "regenerate", "Regenerate current design from scratch"),
+            ("Edit Code", "Ctrl+E", "toggle_edit", "Toggle code editing mode"),
+            ("Save Project", "Ctrl+S", "save", "Save current project"),
+            ("Export Model", "Ctrl+X", "export", "Export model to STEP, STL, or Python"),
+            ("New Project", "Ctrl+N", "new_project", "Start a new design project"),
+            ("Rollback", "Ctrl+B", "rollback", "Rollback to viewed iteration"),
+            ("Evaluate Design", "Ctrl+V", "evaluate", "Evaluate design against requirements"),
+            ("Previous Iteration", "←", "prev_iteration", "Navigate to previous iteration"),
+            ("Next Iteration", "→", "next_iteration", "Navigate to next iteration"),
+            ("Help", "F1", "help", "Show help screen"),
+            ("Cancel", "Escape", "cancel_eval", "Cancel running task"),
+            ("Quit", "Ctrl+Q", "quit", "Exit the application"),
+        ]
+
+        # Slash commands (name, command, description)
+        slash_commands = [
+            ("Help", "/help", "Show help screen with all commands"),
+            ("New Project", "/new", "Start a new design project"),
+            ("Save Project", "/save", "Save current project to disk"),
+            ("Load Project", "/load", "Load a saved project by ID"),
+            ("List Projects", "/list", "Browse and load saved projects"),
+            ("Re-render", "/render", "Re-render current code"),
+            ("Evaluate", "/eval", "Evaluate design against requirements"),
+            ("Cancel", "/cancel", "Cancel running evaluation"),
+            ("Export", "/export", "Export model (step, stl, py)"),
+            ("Quit", "/quit", "Exit the application"),
+        ]
+
+        matcher = self.matcher(query)
+
+        # Yield keyboard shortcut commands
+        for name, shortcut, action, description in shortcut_commands:
+            score = matcher.match(f"{name} {description}")
+            if score > 0:
+                yield Hit(
+                    score,
+                    matcher.highlight(name),
+                    partial(self._run_action, action),
+                    help=f"{description} ({shortcut})",
+                )
+
+        # Yield slash commands
+        for name, command, description in slash_commands:
+            score = matcher.match(f"{name} {command} {description}")
+            if score > 0:
+                yield Hit(
+                    score,
+                    matcher.highlight(f"{name} ({command})"),
+                    partial(self._run_slash_command, command),
+                    help=description,
+                )
+
+    def _run_action(self, action: str) -> None:
+        """Run a screen action."""
+        self.app.screen.run_action(action)
+
+    def _run_slash_command(self, command: str) -> None:
+        """Run a slash command."""
+        if hasattr(self.app, "_handle_command"):
+            self.app._handle_command(command)
+
+
 class CadQueryAgentApp(App):
     """Main CadQuery Agent TUI application."""
 
     TITLE = "CadQuery Agent"
+    COMMANDS = {CadQueryCommands}
     CSS = """
     Screen {
         background: $surface;
@@ -313,11 +392,28 @@ class CadQueryAgentApp(App):
         if self._check_cancelled():
             return
 
-        # Execute
+        # Show the generated code immediately so user can see it even if execution fails
+        if main_screen:
+            try:
+                from cadquery_agent.tui.widgets import CodePanel
+                code_panel = main_screen.query_one("#code-panel", CodePanel)
+                code_panel.set_code(code)
+            except Exception:
+                pass
+
+        # Execute with interruptible timeout
         self._update_progress("Executing CadQuery code...")
-        result = self._executor.execute(code)
+        result = await self._execute_with_timeout(code)
+
+        if result is None:
+            # User cancelled - code is already shown, just return
+            self._notify("Execution cancelled")
+            return
 
         if not result.success:
+            # Show the error alongside the code
+            if main_screen:
+                main_screen.set_error(result.error)
             # Try to get LLM to fix the error
             await self._handle_execution_error(code, result.error or "Unknown error")
             return
@@ -331,9 +427,13 @@ class CadQueryAgentApp(App):
 
         self._notify(f"Code executed in {result.execution_time_ms}ms")
 
-        # Render screenshots
+        # Render screenshots in thread pool to avoid blocking
         self._update_progress("Rendering views...")
-        screenshot_bytes = self._renderer.render_views(result.result)
+        loop = asyncio.get_event_loop()
+        with ThreadPoolExecutor() as pool:
+            screenshot_bytes = await loop.run_in_executor(
+                pool, self._renderer.render_views, result.result
+            )
         self._notify(f"Rendered {len(screenshot_bytes)} views")
 
         if self._check_cancelled():
@@ -378,10 +478,11 @@ class CadQueryAgentApp(App):
             main_screen.set_loading(True)
 
         try:
-            # Execute
-            result = self._executor.execute(code)
+            # Execute with interruptible timeout
+            result = await self._execute_with_timeout(code)
 
-            if self._check_cancelled():
+            if result is None or self._check_cancelled():
+                self._notify("Re-render cancelled")
                 return
 
             if not result.success:
@@ -396,8 +497,12 @@ class CadQueryAgentApp(App):
 
             self._update_progress("Rendering views...")
 
-            # Render screenshots
-            screenshot_bytes = self._renderer.render_views(result.result)
+            # Render screenshots in thread pool
+            loop = asyncio.get_event_loop()
+            with ThreadPoolExecutor() as pool:
+                screenshot_bytes = await loop.run_in_executor(
+                    pool, self._renderer.render_views, result.result
+                )
 
             if self._check_cancelled():
                 return
@@ -457,9 +562,7 @@ class CadQueryAgentApp(App):
             if main_screen:
                 main_screen.set_error(current_error)
 
-            self._update_progress(
-                f"Fixing error (attempt {attempt + 1}/{max_retries})..."
-            )
+            self._update_progress(f"Fixing error (attempt {attempt + 1}/{max_retries})...")
 
             self._notify(
                 f"Execution error (attempt {attempt + 1}): {current_error}",
@@ -484,16 +587,24 @@ class CadQueryAgentApp(App):
 
             self._update_progress(f"Trying fixed code (attempt {attempt + 1})...")
 
-            # Try executing fixed code
-            result = self._executor.execute(fixed_code)
+            # Try executing fixed code with interruptible timeout
+            result = await self._execute_with_timeout(fixed_code)
+
+            if result is None:
+                self._notify("Fix cancelled")
+                return
 
             if result.success:
                 if self._check_cancelled():
                     return
 
-                # Success! Render and save
+                # Success! Render and save in thread pool
                 self._update_progress("Rendering fixed code...")
-                screenshot_bytes = self._renderer.render_views(result.result)
+                loop = asyncio.get_event_loop()
+                with ThreadPoolExecutor() as pool:
+                    screenshot_bytes = await loop.run_in_executor(
+                        pool, self._renderer.render_views, result.result
+                    )
                 iteration_num = self.project.iteration_count + 1
                 screenshot_paths = self._storage.save_screenshots(
                     self.project.id,
@@ -573,9 +684,7 @@ class CadQueryAgentApp(App):
         try:
             # Build requirements summary
             modification_requests = [
-                it.modification_request
-                for it in self.project.iterations
-                if it.modification_request
+                it.modification_request for it in self.project.iterations if it.modification_request
             ]
             requirements_summary = build_requirements_summary(
                 self.project.original_request,
@@ -661,9 +770,7 @@ class CadQueryAgentApp(App):
                 self._notify("Evaluation fix cancelled")
                 return
 
-            self._update_progress(
-                f"Fixing issues (attempt {attempt + 1}/{max_attempts})..."
-            )
+            self._update_progress(f"Fixing issues (attempt {attempt + 1}/{max_attempts})...")
 
             # Build fix prompt
             prompt = build_evaluation_fix_prompt(
@@ -690,8 +797,12 @@ class CadQueryAgentApp(App):
 
             self._update_progress(f"Executing fixed code (attempt {attempt + 1})...")
 
-            # Execute fixed code
-            result = self._executor.execute(fixed_code)
+            # Execute fixed code with interruptible timeout
+            result = await self._execute_with_timeout(fixed_code)
+
+            if result is None:
+                self._notify("Evaluation fix cancelled")
+                return
 
             if not result.success:
                 self._notify(
@@ -704,9 +815,13 @@ class CadQueryAgentApp(App):
             if self._check_cancelled():
                 return
 
-            # Render and save
+            # Render and save in thread pool
             self._update_progress("Rendering fixed design...")
-            screenshot_bytes = self._renderer.render_views(result.result)
+            loop = asyncio.get_event_loop()
+            with ThreadPoolExecutor() as pool:
+                screenshot_bytes = await loop.run_in_executor(
+                    pool, self._renderer.render_views, result.result
+                )
             iteration_num = self.project.iteration_count + 1
             screenshot_paths = self._storage.save_screenshots(
                 self.project.id,
@@ -781,11 +896,8 @@ class CadQueryAgentApp(App):
     def _hide_progress(self) -> None:
         """Hide the progress dialog if showing."""
         if self._progress_dialog:
-            try:
+            with contextlib.suppress(Exception):
                 self._progress_dialog.complete()
-            except Exception:
-                # Dialog might already be dismissed
-                pass
             self._progress_dialog = None
 
     def _check_cancelled(self) -> bool:
@@ -793,6 +905,60 @@ class CadQueryAgentApp(App):
         if self._progress_dialog and self._progress_dialog.cancelled:
             self._task_cancelled = True
         return self._task_cancelled
+
+    async def _execute_with_timeout(
+        self,
+        code: str,
+    ) -> ExecutionResult | None:
+        """
+        Execute CadQuery code with interruptible timeout.
+
+        If execution times out, asks the user if they want to continue waiting.
+        Returns None if the user cancels.
+        """
+
+        loop = asyncio.get_event_loop()
+
+        # Execute with initial timeout
+        with ThreadPoolExecutor() as pool:
+            result = await loop.run_in_executor(pool, self._executor.execute, code)
+
+        # Check if timed out and process is still running
+        while result.is_timed_out:
+            if self._check_cancelled():
+                CadQueryExecutor.kill_execution(result)
+                return None
+
+            # Hide progress dialog before showing timeout dialog
+            was_showing_progress = self._progress_dialog is not None
+            if was_showing_progress:
+                self._hide_progress()
+
+            # Ask user if they want to continue
+            user_choice = await self.push_screen_wait(
+                TimeoutDialog(elapsed_seconds=result.execution_time_ms / 1000)
+            )
+
+            if user_choice == "cancel":
+                CadQueryExecutor.kill_execution(result)
+                return None
+
+            # User wants to continue - show progress again and wait more
+            if was_showing_progress:
+                self._show_progress("Executing", "Continuing execution...")
+            else:
+                self._update_progress("Continuing execution...")
+
+            # Continue waiting for another 30 seconds
+            with ThreadPoolExecutor() as pool:
+                result = await loop.run_in_executor(
+                    pool,
+                    self._executor.continue_waiting,
+                    result,
+                    30.0,
+                )
+
+        return result
 
     def _get_current_screenshot_bytes(self) -> dict[ViewType, bytes]:
         """Get current screenshots as bytes."""
@@ -804,7 +970,7 @@ class CadQueryAgentApp(App):
 
     def _save_project(self) -> None:
         """Save the current project."""
-        path = self._storage.save(self.project)
+        self._storage.save(self.project)
         self._notify(f"Project saved: {self.project.id}")
 
     def _load_project(self, project_id: str) -> None:
@@ -852,10 +1018,16 @@ class CadQueryAgentApp(App):
         export_path = Path.cwd() / f"export_{self.project.id}.{format_str}"
 
         try:
+            # Handle Assembly by converting to compound
+            export_obj = result.result
+            if hasattr(export_obj, "toCompound"):
+                # Assembly - convert to compound for export
+                export_obj = export_obj.toCompound()
+
             if format_str == "step":
-                cq.exporters.export(result.result, str(export_path), exportType="STEP")
+                cq.exporters.export(export_obj, str(export_path), exportType="STEP")
             elif format_str == "stl":
-                cq.exporters.export(result.result, str(export_path), exportType="STL")
+                cq.exporters.export(export_obj, str(export_path), exportType="STL")
             elif format_str == "py":
                 export_path.write_text(self.project.current_code)
             else:

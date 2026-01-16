@@ -92,13 +92,15 @@ class ProjectStorage:
                     try:
                         with open(project_file) as f:
                             data = json.load(f)
-                        projects.append({
-                            "id": data["id"],
-                            "original_request": data["original_request"][:100],
-                            "created_at": data["created_at"],
-                            "updated_at": data.get("updated_at", data["created_at"]),
-                            "iteration_count": len(data.get("iterations", [])),
-                        })
+                        projects.append(
+                            {
+                                "id": data["id"],
+                                "original_request": data["original_request"][:100],
+                                "created_at": data["created_at"],
+                                "updated_at": data.get("updated_at", data["created_at"]),
+                                "iteration_count": len(data.get("iterations", [])),
+                            }
+                        )
                     except (json.JSONDecodeError, KeyError):
                         continue
 
@@ -178,9 +180,7 @@ class ProjectStorage:
                 "number": iteration.number,
                 "code": iteration.code,
                 "modification_request": iteration.modification_request,
-                "screenshots": {
-                    k.value: str(v) for k, v in iteration.screenshots.items()
-                },
+                "screenshots": {k.value: str(v) for k, v in iteration.screenshots.items()},
                 "error": iteration.error,
                 "timestamp": iteration.timestamp.isoformat(),
             }
@@ -199,8 +199,7 @@ class ProjectStorage:
         iterations = []
         for iter_data in data.get("iterations", []):
             screenshots = {
-                ViewType(k): Path(v)
-                for k, v in iter_data.get("screenshots", {}).items()
+                ViewType(k): Path(v) for k, v in iter_data.get("screenshots", {}).items()
             }
             iteration = Iteration(
                 number=iter_data["number"],

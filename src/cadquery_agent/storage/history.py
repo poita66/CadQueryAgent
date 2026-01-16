@@ -11,9 +11,7 @@ class CommandHistory:
         history_file: Path | None = None,
         max_entries: int = 1000,
     ) -> None:
-        self._history_file = history_file or (
-            Path.home() / ".cadquery-agent" / "history.txt"
-        )
+        self._history_file = history_file or (Path.home() / ".cadquery-agent" / "history.txt")
         self._max_entries = max_entries
         self._history: list[str] = []
         self._position: int = -1  # -1 means at the end (new entry)
@@ -28,7 +26,7 @@ class CommandHistory:
                 self._history = [line for line in lines if line.strip()]
                 # Limit to max entries
                 if len(self._history) > self._max_entries:
-                    self._history = self._history[-self._max_entries:]
+                    self._history = self._history[-self._max_entries :]
             except Exception:
                 self._history = []
         self._position = len(self._history)
@@ -38,7 +36,7 @@ class CommandHistory:
         try:
             self._history_file.parent.mkdir(parents=True, exist_ok=True)
             # Limit entries before saving
-            entries = self._history[-self._max_entries:]
+            entries = self._history[-self._max_entries :]
             self._history_file.write_text("\n".join(entries) + "\n")
         except Exception:
             pass  # Silently fail if we can't save

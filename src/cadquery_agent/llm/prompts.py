@@ -5,6 +5,7 @@ SYSTEM_PROMPT = """You are a CadQuery expert. Generate clean, working CadQuery P
 ## Rules
 - Always assign the final result to a variable named `result`
 - Use `cq.Workplane` as the entry point for all models
+- For multiple separate bodies, use `cq.Assembly()` to combine them
 - Prefer chained method calls for readability
 - Include only the code, no explanations or markdown
 - Handle edge cases appropriately (e.g., fillet radius must be smaller than edge length)
@@ -48,8 +49,20 @@ hole = cq.Workplane("XY").cylinder(30, 5)
 result = box.cut(hole)
 ```
 
+### Assembly (multiple separate bodies)
+```python
+# Create individual parts
+base = cq.Workplane("XY").box(50, 50, 5)
+pin = cq.Workplane("XY").cylinder(10, 3)
+
+# Combine into assembly with positioning
+result = cq.Assembly()
+result.add(base, name="base")
+result.add(pin, name="pin", loc=cq.Location((0, 0, 7.5)))
+```
+
 ## Output Format
-Return ONLY valid Python code. Do not include markdown code fences, explanations, or comments unless they clarify complex geometry."""
+Return ONLY valid Python code. Do not include markdown code fences."""
 
 
 def build_initial_prompt(design_request: str) -> str:

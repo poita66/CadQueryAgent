@@ -1,9 +1,93 @@
 """Progress dialog for background tasks."""
 
+import contextlib
+
 from textual.app import ComposeResult
-from textual.containers import Center, Vertical
+from textual.containers import Center, Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Label, ProgressBar
+
+
+class TimeoutDialog(ModalScreen[str]):
+    """Dialog shown when execution times out, asking user to continue or cancel."""
+
+    DEFAULT_CSS = """
+    TimeoutDialog {
+        align: center middle;
+        background: rgba(0, 0, 0, 0.6);
+    }
+
+    TimeoutDialog > Vertical {
+        width: 60;
+        height: auto;
+        max-height: 20;
+        background: $surface;
+        border: tall $warning;
+        padding: 1 2;
+    }
+
+    TimeoutDialog #title {
+        text-align: center;
+        text-style: bold;
+        width: 100%;
+        margin-bottom: 1;
+        color: $warning;
+    }
+
+    TimeoutDialog #message {
+        text-align: center;
+        width: 100%;
+        margin-bottom: 1;
+    }
+
+    TimeoutDialog Horizontal {
+        width: 100%;
+        height: auto;
+        align: center middle;
+    }
+
+    TimeoutDialog Button {
+        margin: 0 1;
+    }
+    """
+
+    BINDINGS = [
+        ("escape", "cancel", "Cancel"),
+    ]
+
+    def __init__(
+        self,
+        elapsed_seconds: float,
+        *,
+        name: str | None = None,
+        id: str | None = None,
+        classes: str | None = None,
+    ) -> None:
+        super().__init__(name=name, id=id, classes=classes)
+        self._elapsed_seconds = elapsed_seconds
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label("⏱ Execution Timeout", id="title")
+            yield Label(
+                f"CadQuery has been running for {self._elapsed_seconds:.0f}s.\n"
+                "Complex models may take longer to generate.",
+                id="message",
+            )
+            with Horizontal():
+                yield Button("Continue Waiting", id="continue", variant="primary")
+                yield Button("Cancel", id="cancel", variant="error")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Handle button press."""
+        if event.button.id == "continue":
+            self.dismiss("continue")
+        else:
+            self.dismiss("cancel")
+
+    def action_cancel(self) -> None:
+        """Handle escape key to cancel."""
+        self.dismiss("cancel")
 
 
 class ProgressDialog(ModalScreen[bool]):
@@ -83,18 +167,14 @@ class ProgressDialog(ModalScreen[bool]):
     def update_status(self, status: str) -> None:
         """Update the status message."""
         self._status = status
-        try:
+        with contextlib.suppress(Exception):
             self.query_one("#status", Label).update(status)
-        except Exception:
-            pass
 
     def update_title(self, title: str) -> None:
         """Update the title."""
         self._title = title
-        try:
+        with contextlib.suppress(Exception):
             self.query_one("#title", Label).update(title)
-        except Exception:
-            pass
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle cancel button press."""
