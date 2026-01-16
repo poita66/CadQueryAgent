@@ -12,6 +12,7 @@ class ProgressDialog(ModalScreen[bool]):
     DEFAULT_CSS = """
     ProgressDialog {
         align: center middle;
+        background: rgba(0, 0, 0, 0.6);
     }
 
     ProgressDialog > Vertical {
@@ -19,7 +20,7 @@ class ProgressDialog(ModalScreen[bool]):
         height: auto;
         max-height: 20;
         background: $surface;
-        border: thick $primary;
+        border: tall $primary;
         padding: 1 2;
     }
 

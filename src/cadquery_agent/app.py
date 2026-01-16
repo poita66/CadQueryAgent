@@ -565,7 +565,7 @@ class CadQueryAgentApp(App):
         if show_dialog:
             self._show_progress("Evaluating Design", "Preparing evaluation...")
         else:
-            self._update_progress("Evaluating design...")
+            self._update_progress("Preparing evaluation...", title="Evaluating Design")
 
         if main_screen:
             main_screen.set_loading(True)
@@ -768,10 +768,15 @@ class CadQueryAgentApp(App):
         self._progress_dialog = ProgressDialog(title=title, status=status)
         self.push_screen(self._progress_dialog)
 
-    def _update_progress(self, status: str) -> None:
-        """Update the progress dialog status."""
-        if self._progress_dialog:
+    def _update_progress(self, status: str, title: str | None = None) -> None:
+        """Update the progress dialog status, creating one if needed."""
+        if not self._progress_dialog:
+            # Create a dialog if one doesn't exist
+            self._show_progress(title or "Processing", status)
+        else:
             self._progress_dialog.update_status(status)
+            if title:
+                self._progress_dialog.update_title(title)
 
     def _hide_progress(self) -> None:
         """Hide the progress dialog if showing."""
