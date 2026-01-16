@@ -21,7 +21,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "cadquery>=2.4",
+    "cadquery>=2.0",
     "pyvista>=0.43",
     "textual>=0.50",
     "httpx>=0.27",

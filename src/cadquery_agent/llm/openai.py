@@ -7,12 +7,13 @@ from cadquery_agent.llm.client import BaseLLMClient, LLMMessage, LLMResponse
 
 
 class OpenAIClient(BaseLLMClient):
-    """LLM client for OpenAI's GPT models."""
+    """LLM client for OpenAI's GPT models and compatible APIs."""
 
     def __init__(
         self,
         model: str = "gpt-4o",
         api_key: str | None = None,
+        base_url: str | None = None,
         max_tokens: int = 4096,
     ) -> None:
         api_key = api_key or os.environ.get("OPENAI_API_KEY")
@@ -22,6 +23,7 @@ class OpenAIClient(BaseLLMClient):
                 "or pass api_key parameter."
             )
         super().__init__(model=model, api_key=api_key)
+        self.base_url = base_url or os.environ.get("OPENAI_BASE_URL")
         self.max_tokens = max_tokens
         self._client: Any = None
 
@@ -34,7 +36,10 @@ class OpenAIClient(BaseLLMClient):
                 raise ImportError(
                     "openai package required. Install with: pip install openai"
                 )
-            self._client = openai.OpenAI(api_key=self.api_key)
+            self._client = openai.OpenAI(
+                api_key=self.api_key,
+                base_url=self.base_url,
+            )
         return self._client
 
     async def generate(

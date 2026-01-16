@@ -7,12 +7,13 @@ from cadquery_agent.llm.client import BaseLLMClient, LLMMessage, LLMResponse
 
 
 class AnthropicClient(BaseLLMClient):
-    """LLM client for Anthropic's Claude models."""
+    """LLM client for Anthropic's Claude models and compatible APIs."""
 
     def __init__(
         self,
         model: str = "claude-sonnet-4-20250514",
         api_key: str | None = None,
+        base_url: str | None = None,
         max_tokens: int = 4096,
     ) -> None:
         api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
@@ -22,6 +23,7 @@ class AnthropicClient(BaseLLMClient):
                 "or pass api_key parameter."
             )
         super().__init__(model=model, api_key=api_key)
+        self.base_url = base_url or os.environ.get("ANTHROPIC_BASE_URL")
         self.max_tokens = max_tokens
         self._client: Any = None
 
@@ -34,7 +36,10 @@ class AnthropicClient(BaseLLMClient):
                 raise ImportError(
                     "anthropic package required. Install with: pip install anthropic"
                 )
-            self._client = anthropic.Anthropic(api_key=self.api_key)
+            self._client = anthropic.Anthropic(
+                api_key=self.api_key,
+                base_url=self.base_url,
+            )
         return self._client
 
     async def generate(

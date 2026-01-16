@@ -17,6 +17,10 @@ class LLMConfig(BaseModel):
         default="ANTHROPIC_API_KEY",
         description="Environment variable name for API key",
     )
+    base_url: str | None = Field(
+        default=None,
+        description="Base URL for API (for compatible providers like Z.AI)",
+    )
     max_tokens: int = Field(default=4096, description="Maximum tokens in response")
 
 

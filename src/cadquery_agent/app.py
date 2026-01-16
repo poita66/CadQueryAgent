@@ -124,6 +124,7 @@ class CadQueryAgentApp(App):
             self._llm_client = create_llm_client(
                 provider=self.settings.llm.provider,
                 model=self.settings.llm.model,
+                base_url=self.settings.llm.base_url,
             )
         return self._llm_client
 

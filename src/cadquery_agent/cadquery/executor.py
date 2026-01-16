@@ -1,5 +1,7 @@
 """CadQuery code executor with safety sandboxing."""
 
+from __future__ import annotations
+
 import ast
 import multiprocessing
 import pickle
@@ -7,7 +9,10 @@ import sys
 import time
 import traceback
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from multiprocessing import Queue
 
 # Allowed modules for CadQuery code execution
 ALLOWED_MODULES = frozenset({
@@ -143,7 +148,7 @@ class CadQueryExecutor:
             )
 
         # Execute in subprocess
-        result_queue: multiprocessing.Queue[dict[str, Any]] = multiprocessing.Queue()
+        result_queue = multiprocessing.Queue()
         process = multiprocessing.Process(
             target=self._execute_in_subprocess,
             args=(code, result_queue),
@@ -200,7 +205,7 @@ class CadQueryExecutor:
     @staticmethod
     def _execute_in_subprocess(
         code: str,
-        result_queue: multiprocessing.Queue[dict[str, Any]],
+        result_queue: Any,
     ) -> None:
         """Execute code in subprocess with restricted namespace."""
         try:
@@ -208,13 +213,25 @@ class CadQueryExecutor:
             import math
             import numpy as np
 
-            # Create restricted namespace
-            safe_namespace: dict[str, Any] = {
+            # Pre-loaded modules for the namespace
+            allowed_modules = {
                 "cq": cq,
                 "cadquery": cq,
                 "math": math,
                 "np": np,
                 "numpy": np,
+            }
+
+            # Custom __import__ that only allows pre-approved modules
+            def safe_import(name: str, *args: Any, **kwargs: Any) -> Any:
+                base_module = name.split(".")[0]
+                if base_module in allowed_modules:
+                    return allowed_modules[base_module]
+                raise ImportError(f"Import of '{name}' is not allowed")
+
+            # Create restricted namespace
+            safe_namespace: dict[str, Any] = {
+                **allowed_modules,
                 # Safe math functions
                 "sin": math.sin,
                 "cos": math.cos,
@@ -225,15 +242,13 @@ class CadQueryExecutor:
                 "degrees": math.degrees,
             }
 
-            # Remove dangerous builtins
+            # Build safe builtins with our custom __import__
+            builtins_dict = __builtins__ if isinstance(__builtins__, dict) else vars(__builtins__)
             safe_builtins = {
-                k: v for k, v in __builtins__.items()  # type: ignore
-                if k not in BLOCKED_BUILTINS
-            } if isinstance(__builtins__, dict) else {
-                k: getattr(__builtins__, k)
-                for k in dir(__builtins__)
-                if not k.startswith("_") and k not in BLOCKED_BUILTINS
+                k: v for k, v in builtins_dict.items()
+                if k not in BLOCKED_BUILTINS and not k.startswith("_")
             }
+            safe_builtins["__import__"] = safe_import
             safe_namespace["__builtins__"] = safe_builtins
 
             # Execute the code

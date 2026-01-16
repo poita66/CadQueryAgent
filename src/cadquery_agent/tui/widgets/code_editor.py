@@ -95,8 +95,8 @@ class CodePanel(VerticalScroll):
     }
     """
 
-    code = reactive("")
-    editable = reactive(False)
+    code = reactive("", init=False)
+    editable = reactive(False, init=False)
 
     def __init__(
         self,
@@ -108,28 +108,41 @@ class CodePanel(VerticalScroll):
         classes: str | None = None,
     ) -> None:
         super().__init__(name=name, id=id, classes=classes)
-        self.code = code
-        self.editable = editable
+        self._initial_code = code
+        self._initial_editable = editable
 
     def compose(self) -> ComposeResult:
         """Compose the code panel."""
         yield Static("CadQuery Code", classes="code-header")
-        if self.editable:
-            yield CodeEditor(self.code, id="code-editor")
+        if self._initial_editable:
+            yield CodeEditor(self._initial_code, id="code-editor")
         else:
-            yield CodeDisplay(self.code, id="code-display")
+            yield CodeDisplay(self._initial_code, id="code-display")
+
+    def on_mount(self) -> None:
+        """Set reactive values after mounting."""
+        self.code = self._initial_code
+        self.editable = self._initial_editable
 
     def watch_code(self, code: str) -> None:
         """Update the code display/editor when code changes."""
-        if self.editable:
-            editor = self.query_one("#code-editor", CodeEditor)
-            editor.text = code
-        else:
-            display = self.query_one("#code-display", CodeDisplay)
-            display.code = code
+        if not self.is_mounted:
+            return
+        try:
+            if self.editable:
+                editor = self.query_one("#code-editor", CodeEditor)
+                editor.text = code
+            else:
+                display = self.query_one("#code-display", CodeDisplay)
+                display.code = code
+        except Exception:
+            pass  # Widget not yet composed
 
     def get_code(self) -> str:
         """Get the current code from the panel."""
         if self.editable:
-            return self.query_one("#code-editor", CodeEditor).text
+            try:
+                return self.query_one("#code-editor", CodeEditor).text
+            except Exception:
+                return self._initial_code
         return self.code

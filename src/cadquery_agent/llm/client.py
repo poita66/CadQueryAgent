@@ -73,6 +73,7 @@ def create_llm_client(
     provider: str,
     model: str,
     api_key: str | None = None,
+    base_url: str | None = None,
 ) -> LLMClient:
     """
     Factory function to create an LLM client.
@@ -81,6 +82,7 @@ def create_llm_client(
         provider: The LLM provider ("anthropic", "openai", "ollama")
         model: The model name/ID
         api_key: Optional API key (uses environment variable if not provided)
+        base_url: Optional base URL for API (for compatible providers like Z.AI)
 
     Returns:
         An LLM client instance
@@ -92,12 +94,12 @@ def create_llm_client(
 
     if provider == "anthropic":
         from cadquery_agent.llm.anthropic import AnthropicClient
-        return AnthropicClient(model=model, api_key=api_key)
+        return AnthropicClient(model=model, api_key=api_key, base_url=base_url)
     elif provider == "openai":
         from cadquery_agent.llm.openai import OpenAIClient
-        return OpenAIClient(model=model, api_key=api_key)
+        return OpenAIClient(model=model, api_key=api_key, base_url=base_url)
     elif provider == "ollama":
         from cadquery_agent.llm.ollama import OllamaClient
-        return OllamaClient(model=model)
+        return OllamaClient(model=model, base_url=base_url or "http://localhost:11434")
     else:
         raise ValueError(f"Unsupported LLM provider: {provider}")
