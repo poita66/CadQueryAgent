@@ -30,6 +30,7 @@ dependencies = [
     "rich>=13.0",
     "pillow>=10.0",
     "click>=8.0",
+    "textual-image>=0.8.5",
 ]
 
 [project.optional-dependencies]

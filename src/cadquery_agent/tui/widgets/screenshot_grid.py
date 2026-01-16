@@ -2,25 +2,43 @@
 
 from pathlib import Path
 
-from rich.console import RenderableType, Group
-from rich.panel import Panel
-from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Grid, VerticalScroll
+from textual.containers import Grid, Vertical, VerticalScroll
 from textual.widgets import Static
+from textual_image.widget import Image
 
 from cadquery_agent.models import ViewType
-from cadquery_agent.tui.kitty_image import KittyImage, is_kitty_terminal
 
 
-class ScreenshotView(Static):
-    """Single screenshot view with label."""
+class ScreenshotView(Vertical):
+    """Single screenshot view with label and image."""
 
     DEFAULT_CSS = """
     ScreenshotView {
-        content-align: center middle;
         height: auto;
-        min-height: 5;
+        min-height: 8;
+        border: solid $primary-darken-2;
+        padding: 0;
+    }
+
+    ScreenshotView > .view-label {
+        height: 1;
+        background: $primary-darken-2;
+        color: $text;
+        text-style: bold;
+        text-align: center;
+    }
+
+    ScreenshotView > .view-image {
+        height: 1fr;
+        min-height: 6;
+    }
+
+    ScreenshotView > .view-placeholder {
+        height: 1fr;
+        min-height: 6;
+        content-align: center middle;
+        color: $text-muted;
     }
     """
 
@@ -37,39 +55,51 @@ class ScreenshotView(Static):
         self._view_type = view_type
         self._image_path = image_path
 
+    def compose(self) -> ComposeResult:
+        """Compose the screenshot view."""
+        label = self._view_type.value.title() if self._view_type else "View"
+        yield Static(label, classes="view-label")
+
+        if self._image_path and self._image_path.exists():
+            yield Image(self._image_path, classes="view-image", id="image")
+        else:
+            yield Static("No render", classes="view-placeholder", id="placeholder")
+
     def set_image_path(self, path: Path | None) -> None:
         """Update the image path and refresh."""
         self._image_path = path
-        self.refresh()
 
-    def render(self) -> RenderableType:
-        """Render the screenshot view."""
-        label = self._view_type.value.title() if self._view_type else "View"
-        label_text = Text(f"{label}", style="bold")
-
-        if self._image_path and self._image_path.exists():
-            if is_kitty_terminal():
-                # Use Kitty graphics protocol for inline images
-                image = KittyImage(
-                    image_path=self._image_path,
-                    columns=30,
-                    rows=8,
-                    placeholder=f"[{self._image_path.name}]",
-                )
-                content = Group(label_text, image)
+        # Check if we have an existing image widget
+        try:
+            image_widget = self.query_one("#image", Image)
+            if path and path.exists():
+                # Update the existing image
+                image_widget.image = path
             else:
-                # Fallback: show file path
-                content = Text.assemble(
-                    (f"{label}\n", "bold"),
-                    (f"[{self._image_path.name}]", "dim"),
-                )
-        else:
-            content = Text.assemble(
-                (f"{label}\n", "bold"),
-                ("No render", "dim italic"),
-            )
+                # Remove image, show placeholder
+                image_widget.remove()
+                self.mount(Static("No render", classes="view-placeholder", id="placeholder"))
+            return
+        except Exception:
+            pass
 
-        return Panel(content, border_style="dim")
+        # Check if we have a placeholder
+        try:
+            placeholder = self.query_one("#placeholder", Static)
+            if path and path.exists():
+                # Remove placeholder, add image
+                placeholder.remove()
+                self.mount(Image(path, classes="view-image", id="image"))
+            # else: keep the placeholder
+            return
+        except Exception:
+            pass
+
+        # Neither exists, add appropriate widget
+        if path and path.exists():
+            self.mount(Image(path, classes="view-image", id="image"))
+        else:
+            self.mount(Static("No render", classes="view-placeholder", id="placeholder"))
 
 
 class ScreenshotGrid(Grid):

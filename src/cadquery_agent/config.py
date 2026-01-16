@@ -60,6 +60,23 @@ class StorageConfig(BaseModel):
     )
 
 
+class EvaluationConfig(BaseModel):
+    """Evaluation configuration."""
+
+    auto_evaluate: bool = Field(
+        default=True,
+        description="Automatically evaluate after each generation",
+    )
+    auto_fix_on_fail: bool = Field(
+        default=True,
+        description="Automatically attempt to fix issues when evaluation fails",
+    )
+    max_fix_attempts: int = Field(
+        default=2,
+        description="Maximum number of fix attempts after evaluation failure",
+    )
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment and config file."""
 
@@ -73,6 +90,7 @@ class Settings(BaseSettings):
     renderer: RendererConfig = Field(default_factory=RendererConfig)
     executor: ExecutorConfig = Field(default_factory=ExecutorConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
 
     @classmethod
     def load(cls, config_path: Path | None = None) -> "Settings":

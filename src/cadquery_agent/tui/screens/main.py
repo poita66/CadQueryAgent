@@ -45,12 +45,18 @@ class MainScreen(Screen):
     """
 
     BINDINGS = [
+        ("f5", "rerender", "Re-render"),
         ("ctrl+r", "regenerate", "Regenerate"),
         ("ctrl+e", "toggle_edit", "Edit Code"),
         ("ctrl+s", "save", "Save"),
         ("ctrl+x", "export", "Export"),
         ("ctrl+n", "new_project", "New"),
         ("ctrl+q", "quit", "Quit"),
+        ("ctrl+b", "rollback", "Rollback"),
+        ("ctrl+v", "evaluate", "Evaluate"),
+        ("escape", "cancel_eval", "Cancel"),
+        ("left", "prev_iteration", "Prev"),
+        ("right", "next_iteration", "Next"),
         ("f1", "help", "Help"),
     ]
 
@@ -83,8 +89,10 @@ class MainScreen(Screen):
 
         yield StatusBar(
             status="Ready",
-            iteration=self.project.iteration_count,
+            viewed_iteration=self.project.viewed_index + 1,
+            total_iterations=self.project.iteration_count,
             original_request=self.project.original_request,
+            is_viewing_history=not self.project.is_viewing_latest,
             id="status-bar",
         )
 
@@ -99,10 +107,11 @@ class MainScreen(Screen):
         """Update the displayed project."""
         self.project = project
 
-        # Update code panel
+        # Update code panel and error display
         try:
             code_panel = self.query_one("#code-panel", CodePanel)
             code_panel.set_code(project.current_code)
+            code_panel.set_error(project.current_error)
         except Exception as e:
             self.app.notify(f"Code panel error: {e}", severity="error")
 
@@ -114,15 +123,29 @@ class MainScreen(Screen):
             self.app.notify(f"Screenshot panel error: {e}", severity="error")
 
         # Update status bar
-        try:
-            status_bar = self.query_one("#status-bar", StatusBar)
-            status_bar.iteration = project.iteration_count
-            status_bar.original_request = project.original_request
-        except Exception:
-            pass
+        self._update_status_bar()
 
         # Force refresh the screen
         self.refresh()
+
+    def _update_status_bar(self) -> None:
+        """Update status bar with current project state."""
+        try:
+            status_bar = self.query_one("#status-bar", StatusBar)
+            status_bar.viewed_iteration = self.project.viewed_index + 1
+            status_bar.total_iterations = self.project.iteration_count
+            status_bar.original_request = self.project.original_request
+            status_bar.is_viewing_history = not self.project.is_viewing_latest
+        except Exception:
+            pass
+
+    def set_error(self, error: str | None) -> None:
+        """Set or clear the error display."""
+        try:
+            code_panel = self.query_one("#code-panel", CodePanel)
+            code_panel.set_error(error)
+        except Exception:
+            pass
 
     def set_status(self, status: str) -> None:
         """Update the status bar message."""
@@ -130,11 +153,14 @@ class MainScreen(Screen):
 
     def set_loading(self, loading: bool) -> None:
         """Enable/disable loading state."""
-        self.query_one("#input-prompt", InputPrompt).disabled = loading
+        input_prompt = self.query_one("#input-prompt", InputPrompt)
+        input_prompt.disabled = loading
         if loading:
-            self.set_status("Generating...")
+            self.set_status("Processing...")
         else:
             self.set_status("Ready")
+            # Refocus the input after loading completes
+            input_prompt.focus_input()
 
     def action_toggle_edit(self) -> None:
         """Toggle code edit mode."""
@@ -154,6 +180,13 @@ class MainScreen(Screen):
         self.update_project(self.project)
         self.set_status("New project")
 
+    def action_rerender(self) -> None:
+        """Re-render the current code without calling LLM."""
+        if not self.project.current_code:
+            self.app.notify("No code to render", severity="warning")
+            return
+        self.app.run_worker(self.app._rerender_current(), exclusive=True)
+
     def action_regenerate(self) -> None:
         """Regenerate current design."""
         self.app.post_message_to_app("regenerate")
@@ -165,3 +198,108 @@ class MainScreen(Screen):
     def action_export(self) -> None:
         """Show export screen."""
         self.app.push_screen("export")
+
+    def action_prev_iteration(self) -> None:
+        """Navigate to previous iteration."""
+        if self.project.view_previous():
+            self._refresh_viewed_iteration()
+
+    def action_next_iteration(self) -> None:
+        """Navigate to next iteration."""
+        if self.project.view_next():
+            self._refresh_viewed_iteration()
+
+    def action_rollback(self) -> None:
+        """Rollback to the currently viewed iteration."""
+        if not self.project.is_viewing_latest and self.project.iteration_count > 0:
+            viewed_num = self.project.viewed_index + 1
+            self.project.rollback_to_viewed()
+            self._refresh_viewed_iteration()
+            self.app.notify(f"Rolled back to iteration {viewed_num}")
+        elif self.project.is_viewing_latest:
+            self.app.notify("Already at latest iteration", severity="warning")
+
+    def _refresh_viewed_iteration(self) -> None:
+        """Refresh the display for the currently viewed iteration."""
+        # Update code panel
+        try:
+            code_panel = self.query_one("#code-panel", CodePanel)
+            code_panel.set_code(self.project.current_code)
+            code_panel.set_error(self.project.current_error)
+        except Exception:
+            pass
+
+        # Update screenshots
+        try:
+            screenshot_panel = self.query_one("#screenshot-panel", ScreenshotPanel)
+            screenshot_panel.update_screenshots(dict(self.project.latest_screenshots))
+        except Exception:
+            pass
+
+        # Update status bar
+        self._update_status_bar()
+        self.refresh()
+
+    def action_evaluate(self) -> None:
+        """Trigger design evaluation against requirements."""
+        if not self.project.current_code:
+            self.app.notify("No code to evaluate", severity="warning")
+            return
+        self.app.run_worker(self.app._run_evaluation(show_dialog=True), exclusive=True)
+
+    def action_cancel_eval(self) -> None:
+        """Cancel any running task."""
+        self.app._cancel_task()
+
+    def set_evaluation_result(self, result: dict) -> None:
+        """Display the evaluation result in the UI."""
+        passed = result.get("passed", False)
+        summary = result.get("summary", "")
+        requirements = result.get("requirements", [])
+        issues = result.get("issues", [])
+
+        # Build result message
+        lines = []
+        if passed:
+            lines.append("[bold green]✓ EVALUATION PASSED[/bold green]")
+        else:
+            lines.append("[bold red]✗ EVALUATION FAILED[/bold red]")
+
+        if summary:
+            lines.append(f"[dim]{summary}[/dim]")
+
+        # Show requirements status
+        if requirements:
+            lines.append("")
+            lines.append("[bold]Requirements:[/bold]")
+            for req in requirements:
+                met = req.get("met", False)
+                desc = req.get("description", "")
+                if met:
+                    lines.append(f"  [green]✓[/green] {desc}")
+                else:
+                    lines.append(f"  [red]✗[/red] {desc}")
+
+        # Show issues if failed
+        if not passed and issues:
+            lines.append("")
+            lines.append("[bold]Issues to fix:[/bold]")
+            for issue in issues:
+                lines.append(f"  [yellow]•[/yellow] {issue}")
+
+        # Update status bar with summary
+        status_msg = "✓ Passed" if passed else f"✗ Failed: {len(issues)} issue(s)"
+        self.set_status(status_msg)
+
+        # Show detailed result in code panel's error area (repurposed for evaluation)
+        try:
+            code_panel = self.query_one("#code-panel", CodePanel)
+            if not passed:
+                # Show issues as an "evaluation" message (not exactly an error)
+                eval_text = "\n".join(lines)
+                code_panel.set_error(eval_text)
+            else:
+                # Clear any error display on pass
+                code_panel.set_error(None)
+        except Exception:
+            pass

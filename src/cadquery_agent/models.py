@@ -74,6 +74,7 @@ class Project:
     iterations: list[Iteration] = field(default_factory=list)
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
+    _viewed_index: int = field(default=-1, repr=False)  # -1 means latest
 
     @property
     def current_iteration(self) -> Iteration | None:
@@ -81,24 +82,91 @@ class Project:
         return self.iterations[-1] if self.iterations else None
 
     @property
+    def viewed_iteration(self) -> Iteration | None:
+        """Get the currently viewed iteration."""
+        if not self.iterations:
+            return None
+        idx = self._viewed_index if self._viewed_index >= 0 else len(self.iterations) - 1
+        if 0 <= idx < len(self.iterations):
+            return self.iterations[idx]
+        return self.iterations[-1] if self.iterations else None
+
+    @property
+    def viewed_index(self) -> int:
+        """Get the index of the currently viewed iteration (0-based)."""
+        if not self.iterations:
+            return -1
+        if self._viewed_index < 0:
+            return len(self.iterations) - 1
+        return min(self._viewed_index, len(self.iterations) - 1)
+
+    @property
+    def is_viewing_latest(self) -> bool:
+        """Check if viewing the latest iteration."""
+        return self._viewed_index < 0 or self._viewed_index >= len(self.iterations) - 1
+
+    @property
     def current_code(self) -> str:
-        """Get the code from the most recent iteration."""
-        if self.current_iteration:
-            return self.current_iteration.code
+        """Get the code from the viewed iteration."""
+        if self.viewed_iteration:
+            return self.viewed_iteration.code
         return ""
 
     @property
+    def current_error(self) -> str | None:
+        """Get the error from the viewed iteration."""
+        if self.viewed_iteration:
+            return self.viewed_iteration.error
+        return None
+
+    @property
     def latest_screenshots(self) -> dict[ViewType, Path]:
-        """Get screenshots from the most recent successful iteration."""
-        for iteration in reversed(self.iterations):
-            if iteration.screenshots:
-                return iteration.screenshots
+        """Get screenshots from the viewed iteration (or most recent with screenshots)."""
+        viewed = self.viewed_iteration
+        if viewed and viewed.screenshots:
+            return viewed.screenshots
+        # Fallback: find most recent iteration with screenshots before viewed
+        idx = self.viewed_index
+        for i in range(idx, -1, -1):
+            if self.iterations[i].screenshots:
+                return self.iterations[i].screenshots
         return {}
 
     @property
     def iteration_count(self) -> int:
         """Get the number of iterations."""
         return len(self.iterations)
+
+    def view_iteration(self, index: int) -> None:
+        """Set which iteration to view (0-based index)."""
+        if self.iterations:
+            self._viewed_index = max(0, min(index, len(self.iterations) - 1))
+
+    def view_previous(self) -> bool:
+        """Navigate to previous iteration. Returns True if moved."""
+        if not self.iterations or self.viewed_index <= 0:
+            return False
+        self._viewed_index = self.viewed_index - 1
+        return True
+
+    def view_next(self) -> bool:
+        """Navigate to next iteration. Returns True if moved."""
+        if not self.iterations or self.viewed_index >= len(self.iterations) - 1:
+            return False
+        self._viewed_index = self.viewed_index + 1
+        return True
+
+    def view_latest(self) -> None:
+        """Jump to the latest iteration."""
+        self._viewed_index = -1
+
+    def rollback_to_viewed(self) -> None:
+        """Rollback to the currently viewed iteration, removing later ones."""
+        if self.iterations and not self.is_viewing_latest:
+            idx = self.viewed_index
+            self.iterations = self.iterations[:idx + 1]
+            self._viewed_index = -1  # Now viewing latest
+            self.updated_at = datetime.now()
 
     def add_iteration(
         self,
@@ -116,6 +184,7 @@ class Project:
             error=error,
         )
         self.iterations.append(iteration)
+        self._viewed_index = -1  # Auto-view latest when adding
         self.updated_at = datetime.now()
         return iteration
 

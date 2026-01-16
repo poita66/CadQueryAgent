@@ -80,8 +80,36 @@ class CodeEditor(TextArea):
         self.show_line_numbers = True
 
 
+class ErrorDisplay(Static):
+    """Display for CadQuery execution errors."""
+
+    DEFAULT_CSS = """
+    ErrorDisplay {
+        background: $error-darken-2;
+        color: $text;
+        padding: 1;
+        margin-top: 1;
+        border: solid $error;
+        display: none;
+    }
+
+    ErrorDisplay.visible {
+        display: block;
+    }
+    """
+
+    def set_error(self, error: str | None) -> None:
+        """Set or clear the error message."""
+        if error:
+            self.update(f"[bold red]Error:[/bold red]\n{error}")
+            self.add_class("visible")
+        else:
+            self.update("")
+            self.remove_class("visible")
+
+
 class CodePanel(VerticalScroll):
-    """Panel containing code display with header."""
+    """Panel containing code display with header and error display."""
 
     DEFAULT_CSS = """
     CodePanel {
@@ -101,6 +129,7 @@ class CodePanel(VerticalScroll):
         self,
         code: str = "",
         editable: bool = False,
+        error: str | None = None,
         *,
         name: str | None = None,
         id: str | None = None,
@@ -109,6 +138,7 @@ class CodePanel(VerticalScroll):
         super().__init__(name=name, id=id, classes=classes)
         self._code = code
         self._editable = editable
+        self._error = error
 
     def compose(self) -> ComposeResult:
         """Compose the code panel."""
@@ -117,6 +147,12 @@ class CodePanel(VerticalScroll):
             yield CodeEditor(self._code, id="code-editor")
         else:
             yield CodeDisplay(self._code, id="code-display")
+        yield ErrorDisplay(id="error-display")
+
+    def on_mount(self) -> None:
+        """Initialize error display on mount."""
+        if self._error:
+            self.set_error(self._error)
 
     def set_code(self, code: str) -> None:
         """Update the displayed code."""
@@ -128,6 +164,15 @@ class CodePanel(VerticalScroll):
             else:
                 display = self.query_one("#code-display", CodeDisplay)
                 display.set_code(code)
+        except Exception:
+            pass  # Widget not yet composed
+
+    def set_error(self, error: str | None) -> None:
+        """Set or clear the error message."""
+        self._error = error
+        try:
+            error_display = self.query_one("#error-display", ErrorDisplay)
+            error_display.set_error(error)
         except Exception:
             pass  # Widget not yet composed
 
