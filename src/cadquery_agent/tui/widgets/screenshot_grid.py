@@ -2,15 +2,15 @@
 
 from pathlib import Path
 
-from rich.console import RenderableType
+from rich.console import RenderableType, Group
 from rich.panel import Panel
 from rich.text import Text
 from textual.app import ComposeResult
-from textual.containers import Grid
-from textual.reactive import reactive
+from textual.containers import Grid, VerticalScroll
 from textual.widgets import Static
 
 from cadquery_agent.models import ViewType
+from cadquery_agent.tui.kitty_image import KittyImage, is_kitty_terminal
 
 
 class ScreenshotView(Static):
@@ -18,20 +18,11 @@ class ScreenshotView(Static):
 
     DEFAULT_CSS = """
     ScreenshotView {
-        height: 100%;
-        width: 100%;
-        border: solid $surface-lighten-1;
         content-align: center middle;
-    }
-
-    ScreenshotView > .view-label {
-        text-style: bold;
-        color: $text-muted;
+        height: auto;
+        min-height: 5;
     }
     """
-
-    image_path: reactive[Path | None] = reactive(None)
-    view_type: reactive[ViewType | None] = reactive(None)
 
     def __init__(
         self,
@@ -43,19 +34,35 @@ class ScreenshotView(Static):
         classes: str | None = None,
     ) -> None:
         super().__init__(name=name, id=id, classes=classes)
-        self.view_type = view_type
-        self.image_path = image_path
+        self._view_type = view_type
+        self._image_path = image_path
+
+    def set_image_path(self, path: Path | None) -> None:
+        """Update the image path and refresh."""
+        self._image_path = path
+        self.refresh()
 
     def render(self) -> RenderableType:
         """Render the screenshot view."""
-        label = self.view_type.value.title() if self.view_type else "View"
+        label = self._view_type.value.title() if self._view_type else "View"
+        label_text = Text(f"{label}", style="bold")
 
-        if self.image_path and self.image_path.exists():
-            # Show path info (actual image display depends on terminal support)
-            content = Text.assemble(
-                (f"{label}\n", "bold"),
-                (f"[{self.image_path.name}]", "dim"),
-            )
+        if self._image_path and self._image_path.exists():
+            if is_kitty_terminal():
+                # Use Kitty graphics protocol for inline images
+                image = KittyImage(
+                    image_path=self._image_path,
+                    columns=30,
+                    rows=8,
+                    placeholder=f"[{self._image_path.name}]",
+                )
+                content = Group(label_text, image)
+            else:
+                # Fallback: show file path
+                content = Text.assemble(
+                    (f"{label}\n", "bold"),
+                    (f"[{self._image_path.name}]", "dim"),
+                )
         else:
             content = Text.assemble(
                 (f"{label}\n", "bold"),
@@ -72,12 +79,11 @@ class ScreenshotGrid(Grid):
     ScreenshotGrid {
         grid-size: 2 2;
         grid-gutter: 1;
-        height: 100%;
+        grid-rows: 1fr 1fr;
         padding: 1;
+        height: 100%;
     }
     """
-
-    screenshots: reactive[dict[ViewType, Path]] = reactive({}, init=False)
 
     def __init__(
         self,
@@ -106,17 +112,17 @@ class ScreenshotGrid(Grid):
         for view_type in ViewType:
             try:
                 view = self.query_one(f"#view-{view_type.value}", ScreenshotView)
-                view.image_path = screenshots.get(view_type)
+                view.set_image_path(screenshots.get(view_type))
             except Exception:
                 pass  # View might not exist yet
+        self.refresh()
 
 
-class ScreenshotPanel(Static):
+class ScreenshotPanel(VerticalScroll):
     """Panel containing screenshot grid with header."""
 
     DEFAULT_CSS = """
     ScreenshotPanel {
-        height: 100%;
         border: solid $primary;
     }
 
@@ -151,5 +157,6 @@ class ScreenshotPanel(Static):
         try:
             grid = self.query_one("#screenshot-grid", ScreenshotGrid)
             grid.update_screenshots(screenshots)
+            self.refresh()
         except Exception:
             pass

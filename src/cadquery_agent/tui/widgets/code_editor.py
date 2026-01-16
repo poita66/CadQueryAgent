@@ -2,7 +2,6 @@
 
 from textual.app import ComposeResult
 from textual.containers import VerticalScroll
-from textual.reactive import reactive
 from textual.widgets import Static, TextArea
 
 
@@ -14,12 +13,8 @@ class CodeDisplay(Static):
         background: $surface;
         color: $text;
         padding: 1;
-        border: solid $primary;
-        height: 100%;
     }
     """
-
-    code = reactive("")
 
     def __init__(
         self,
@@ -30,17 +25,26 @@ class CodeDisplay(Static):
         classes: str | None = None,
     ) -> None:
         super().__init__(name=name, id=id, classes=classes)
-        self.code = code
+        self._code = code
+        self._render_code(code)
 
-    def watch_code(self, code: str) -> None:
-        """Update display when code changes."""
-        # Add line numbers
+    def _render_code(self, code: str) -> None:
+        """Render code with line numbers."""
+        if not code:
+            self.update("[dim]No code yet[/dim]")
+            return
         lines = code.split("\n")
         numbered_lines = [
-            f"{i+1:3d} | {line}"
+            f"{i+1:3d} │ {line}"
             for i, line in enumerate(lines)
         ]
         self.update("\n".join(numbered_lines))
+
+    def set_code(self, code: str) -> None:
+        """Set the code to display."""
+        self._code = code
+        self._render_code(code)
+        self.refresh()
 
 
 class CodeEditor(TextArea):
@@ -49,7 +53,6 @@ class CodeEditor(TextArea):
     DEFAULT_CSS = """
     CodeEditor {
         background: $surface;
-        height: 100%;
         border: solid $primary;
     }
 
@@ -82,7 +85,6 @@ class CodePanel(VerticalScroll):
 
     DEFAULT_CSS = """
     CodePanel {
-        height: 100%;
         border: solid $primary;
     }
 
@@ -95,9 +97,6 @@ class CodePanel(VerticalScroll):
     }
     """
 
-    code = reactive("", init=False)
-    editable = reactive(False, init=False)
-
     def __init__(
         self,
         code: str = "",
@@ -108,41 +107,35 @@ class CodePanel(VerticalScroll):
         classes: str | None = None,
     ) -> None:
         super().__init__(name=name, id=id, classes=classes)
-        self._initial_code = code
-        self._initial_editable = editable
+        self._code = code
+        self._editable = editable
 
     def compose(self) -> ComposeResult:
         """Compose the code panel."""
         yield Static("CadQuery Code", classes="code-header")
-        if self._initial_editable:
-            yield CodeEditor(self._initial_code, id="code-editor")
+        if self._editable:
+            yield CodeEditor(self._code, id="code-editor")
         else:
-            yield CodeDisplay(self._initial_code, id="code-display")
+            yield CodeDisplay(self._code, id="code-display")
 
-    def on_mount(self) -> None:
-        """Set reactive values after mounting."""
-        self.code = self._initial_code
-        self.editable = self._initial_editable
-
-    def watch_code(self, code: str) -> None:
-        """Update the code display/editor when code changes."""
-        if not self.is_mounted:
-            return
+    def set_code(self, code: str) -> None:
+        """Update the displayed code."""
+        self._code = code
         try:
-            if self.editable:
+            if self._editable:
                 editor = self.query_one("#code-editor", CodeEditor)
                 editor.text = code
             else:
                 display = self.query_one("#code-display", CodeDisplay)
-                display.code = code
+                display.set_code(code)
         except Exception:
             pass  # Widget not yet composed
 
     def get_code(self) -> str:
         """Get the current code from the panel."""
-        if self.editable:
+        if self._editable:
             try:
                 return self.query_one("#code-editor", CodeEditor).text
             except Exception:
-                return self._initial_code
-        return self.code
+                return self._code
+        return self._code

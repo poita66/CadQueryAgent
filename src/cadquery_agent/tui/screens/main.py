@@ -3,11 +3,11 @@
 from pathlib import Path
 
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, Vertical
+from textual.containers import Horizontal
 from textual.screen import Screen
-from textual.widgets import Footer, Header, Static
+from textual.widgets import Footer, Header
 
-from cadquery_agent.models import Project, ViewType
+from cadquery_agent.models import Project
 from cadquery_agent.tui.widgets import (
     CodePanel,
     InputPrompt,
@@ -20,35 +20,27 @@ class MainScreen(Screen):
     """Main application screen with code, screenshots, and input."""
 
     DEFAULT_CSS = """
-    MainScreen {
-        layout: grid;
-        grid-size: 1;
-        grid-rows: auto 1fr auto auto;
+    #status-bar {
+        dock: bottom;
+        height: 1;
+    }
+
+    #input-prompt {
+        dock: bottom;
+        height: auto;
     }
 
     .main-content {
+        width: 100%;
         height: 100%;
     }
 
-    .left-panel {
+    #code-panel {
         width: 1fr;
-        height: 100%;
     }
 
-    .right-panel {
+    #screenshot-panel {
         width: 1fr;
-        height: 100%;
-    }
-
-    .info-panel {
-        height: auto;
-        max-height: 5;
-        padding: 0 1;
-        border: solid $surface-lighten-1;
-    }
-
-    .info-panel .label {
-        color: $text-muted;
     }
     """
 
@@ -79,24 +71,15 @@ class MainScreen(Screen):
         yield Header(show_clock=True)
 
         with Horizontal(classes="main-content"):
-            with Vertical(classes="left-panel"):
-                yield CodePanel(
-                    code=self.project.current_code,
-                    editable=self._edit_mode,
-                    id="code-panel",
-                )
-
-            with Vertical(classes="right-panel"):
-                yield ScreenshotPanel(
-                    screenshots=dict(self.project.latest_screenshots),
-                    id="screenshot-panel",
-                )
-                with Container(classes="info-panel"):
-                    yield Static("Original request:", classes="label")
-                    yield Static(
-                        self.project.original_request or "(No request yet)",
-                        id="request-display",
-                    )
+            yield CodePanel(
+                code=self.project.current_code,
+                editable=self._edit_mode,
+                id="code-panel",
+            )
+            yield ScreenshotPanel(
+                screenshots=dict(self.project.latest_screenshots),
+                id="screenshot-panel",
+            )
 
         yield StatusBar(
             status="Ready",
@@ -117,22 +100,29 @@ class MainScreen(Screen):
         self.project = project
 
         # Update code panel
-        code_panel = self.query_one("#code-panel", CodePanel)
-        code_panel.code = project.current_code
+        try:
+            code_panel = self.query_one("#code-panel", CodePanel)
+            code_panel.set_code(project.current_code)
+        except Exception as e:
+            self.app.notify(f"Code panel error: {e}", severity="error")
 
         # Update screenshots
-        screenshot_panel = self.query_one("#screenshot-panel", ScreenshotPanel)
-        screenshot_panel.update_screenshots(dict(project.latest_screenshots))
+        try:
+            screenshot_panel = self.query_one("#screenshot-panel", ScreenshotPanel)
+            screenshot_panel.update_screenshots(dict(project.latest_screenshots))
+        except Exception as e:
+            self.app.notify(f"Screenshot panel error: {e}", severity="error")
 
         # Update status bar
-        status_bar = self.query_one("#status-bar", StatusBar)
-        status_bar.iteration = project.iteration_count
-        status_bar.original_request = project.original_request
+        try:
+            status_bar = self.query_one("#status-bar", StatusBar)
+            status_bar.iteration = project.iteration_count
+            status_bar.original_request = project.original_request
+        except Exception:
+            pass
 
-        # Update request display
-        self.query_one("#request-display", Static).update(
-            project.original_request or "(No request yet)"
-        )
+        # Force refresh the screen
+        self.refresh()
 
     def set_status(self, status: str) -> None:
         """Update the status bar message."""

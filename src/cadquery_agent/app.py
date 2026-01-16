@@ -10,7 +10,7 @@ from textual.widgets import Footer, Header, Static
 
 from cadquery_agent.cadquery.executor import CadQueryExecutor
 from cadquery_agent.config import Settings, get_settings
-from cadquery_agent.llm.client import LLMClient, create_llm_client
+from cadquery_agent.llm.client import LLMClient, LLMMessage, create_llm_client
 from cadquery_agent.llm.prompts import (
     SYSTEM_PROMPT,
     build_error_fix_prompt,
@@ -18,7 +18,6 @@ from cadquery_agent.llm.prompts import (
     build_iteration_prompt,
     extract_code_from_response,
 )
-from cadquery_agent.llm.client import LLMMessage
 from cadquery_agent.models import Project, ViewType
 from cadquery_agent.renderer.pyvista import PyVistaRenderer
 from cadquery_agent.storage.project import ProjectStorage
@@ -193,6 +192,10 @@ class CadQueryAgentApp(App):
 
     async def _generate_initial(self, request: str) -> None:
         """Generate initial CadQuery code from request."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.set_status("Calling LLM...")
+
         client = self.get_llm_client()
 
         # Build prompt
@@ -200,8 +203,13 @@ class CadQueryAgentApp(App):
         message = LLMMessage(role="user", content=prompt)
 
         # Call LLM
+        self._notify("Generating code from LLM...")
         response = await client.generate(SYSTEM_PROMPT, [message])
         code = extract_code_from_response(response.content)
+        self._notify(f"Received {len(code)} chars of code")
+
+        if main_screen:
+            main_screen.set_status("Executing code...")
 
         # Execute and render
         await self._execute_and_render(code)
@@ -238,7 +246,11 @@ class CadQueryAgentApp(App):
         modification_request: str | None = None,
     ) -> None:
         """Execute code and render screenshots."""
+        main_screen = self._get_main_screen()
+
         # Execute
+        if main_screen:
+            main_screen.set_status("Executing CadQuery code...")
         result = self._executor.execute(code)
 
         if not result.success:
@@ -246,8 +258,13 @@ class CadQueryAgentApp(App):
             await self._handle_execution_error(code, result.error or "Unknown error")
             return
 
+        self._notify(f"Code executed in {result.execution_time_ms}ms")
+
         # Render screenshots
+        if main_screen:
+            main_screen.set_status("Rendering views...")
         screenshot_bytes = self._renderer.render_views(result.result)
+        self._notify(f"Rendered {len(screenshot_bytes)} views")
 
         # Save screenshots to files
         iteration_num = self.project.iteration_count + 1
