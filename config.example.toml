@@ -1,0 +1,42 @@
+# CadQuery Agent Configuration
+# Copy this file to ~/.config/cadquery-agent/config.toml
+
+[llm]
+# LLM provider: "anthropic", "openai", or "ollama"
+provider = "anthropic"
+
+# Model name/ID
+model = "claude-sonnet-4-20250514"
+
+# Environment variable containing the API key
+api_key_env = "ANTHROPIC_API_KEY"
+
+# Maximum tokens in response
+max_tokens = 4096
+
+[renderer]
+# Image resolution for screenshots
+resolution_width = 800
+resolution_height = 600
+
+# Colors
+background_color = "white"
+model_color = "#4a90d9"
+edge_color = "black"
+
+# Show edges on model
+show_edges = true
+
+[executor]
+# Timeout for CadQuery code execution (seconds)
+timeout_seconds = 30.0
+
+# Memory limit for execution (MB)
+memory_limit_mb = 512
+
+[storage]
+# Directory for project storage (default: ~/.cadquery-agent/projects)
+# projects_dir = "/path/to/projects"
+
+# Directory for screenshots (default: ~/.cadquery-agent/screenshots)
+# screenshots_dir = "/path/to/screenshots"
