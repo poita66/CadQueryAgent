@@ -28,7 +28,7 @@ class OpenAIClient(BaseLLMClient):
         self._client: Any = None
 
     def _get_client(self) -> Any:
-        """Lazy-load the OpenAI client."""
+        """Lazy-load the async OpenAI client."""
         if self._client is None:
             try:
                 import openai
@@ -36,7 +36,7 @@ class OpenAIClient(BaseLLMClient):
                 raise ImportError(
                     "openai package required. Install with: pip install openai"
                 )
-            self._client = openai.OpenAI(
+            self._client = openai.AsyncOpenAI(
                 api_key=self.api_key,
                 base_url=self.base_url,
             )
@@ -95,8 +95,8 @@ class OpenAIClient(BaseLLMClient):
                     "content": content,
                 })
 
-        # Call API
-        response = client.chat.completions.create(
+        # Call API (async)
+        response = await client.chat.completions.create(
             model=self.model,
             max_tokens=self.max_tokens,
             messages=openai_messages,

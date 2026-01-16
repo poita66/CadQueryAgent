@@ -1,6 +1,5 @@
 """Main CadQuery Agent TUI application."""
 
-import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -140,8 +139,8 @@ class CadQueryAgentApp(App):
         if value.startswith("/"):
             self._handle_command(value)
         else:
-            # Treat as modification request
-            asyncio.create_task(self._handle_modification(value))
+            # Treat as modification request - use Textual's worker
+            self.run_worker(self._handle_modification(value), exclusive=True)
 
     def _handle_command(self, command: str) -> None:
         """Handle slash commands."""
