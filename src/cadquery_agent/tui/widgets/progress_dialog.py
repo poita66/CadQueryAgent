@@ -4,7 +4,9 @@ import contextlib
 
 from textual.app import ComposeResult
 from textual.containers import Center, Horizontal, Vertical
+from textual.message import Message
 from textual.screen import ModalScreen
+from textual.widget import Widget
 from textual.widgets import Button, Label, ProgressBar
 
 from cadquery_agent.models import Project
@@ -286,60 +288,47 @@ class ProgressDialog(ModalScreen[bool]):
         self.dismiss(False)
 
 
-class IterationExplorerDialog(ModalScreen[str]):
-    """Overlay dialog for exploring iterations while viewing code/screenshots."""
+class IterationExplorer(Widget):
+    """Overlay widget for exploring iterations while viewing code/screenshots."""
 
     DEFAULT_CSS = """
-    IterationExplorerDialog {
-        align: right bottom;
-        background: transparent;
-        padding: 1 2;
-    }
-
-    IterationExplorerDialog > Vertical {
-        width: 50;
+    IterationExplorer {
+        dock: bottom;
+        layer: overlay;
+        width: 100%;
         height: auto;
-        max-height: 12;
         background: $surface;
-        border: tall $accent;
+        border-top: tall $accent;
         padding: 1 2;
     }
 
-    IterationExplorerDialog #title {
-        text-align: center;
-        text-style: bold;
-        width: 100%;
-        color: $accent;
-    }
-
-    IterationExplorerDialog #iteration-info {
-        text-align: center;
-        width: 100%;
-        margin: 1 0;
-    }
-
-    IterationExplorerDialog #nav-hint {
-        text-align: center;
-        width: 100%;
-        color: $text-muted;
-    }
-
-    IterationExplorerDialog Horizontal {
+    IterationExplorer Horizontal {
         width: 100%;
         height: auto;
         align: center middle;
-        margin-top: 1;
     }
 
-    IterationExplorerDialog Button {
+    IterationExplorer #iteration-info {
+        width: 1fr;
+        text-align: center;
+        text-style: bold;
+    }
+
+    IterationExplorer #nav-hint {
+        width: 1fr;
+        text-align: center;
+        color: $text-muted;
+    }
+
+    IterationExplorer Button {
         margin: 0 1;
     }
 
-    IterationExplorerDialog #rollback-btn {
+    IterationExplorer #rollback-btn {
         display: none;
     }
 
-    IterationExplorerDialog #rollback-btn.visible {
+    IterationExplorer #rollback-btn.visible {
         display: block;
     }
     """
@@ -350,6 +339,13 @@ class IterationExplorerDialog(ModalScreen[str]):
         ("escape", "close", "Close"),
         ("enter", "select", "Select"),
     ]
+
+    class Closed(Message):
+        """Sent when explorer is closed."""
+
+        def __init__(self, result: str) -> None:
+            self.result = result
+            super().__init__()
 
     def __init__(
         self,
@@ -367,18 +363,17 @@ class IterationExplorerDialog(ModalScreen[str]):
         self._on_navigate = on_navigate
 
     def compose(self) -> ComposeResult:
-        with Vertical():
-            yield Label("◀ ▶ Explore Iterations", id="title")
-            yield Label(self._format_iteration_info(), id="iteration-info")
-            yield Label("←/→ navigate • Enter select • Esc cancel", id="nav-hint")
-            with Horizontal():
-                yield Button("Select", id="select-btn", variant="primary")
-                yield Button("Rollback", id="rollback-btn", variant="warning")
-                yield Button("Cancel", id="close-btn")
+        with Horizontal():
+            yield Label("", id="iteration-info")
+            yield Label("←/→ navigate", id="nav-hint")
+            yield Button("Select", id="select-btn", variant="primary")
+            yield Button("Rollback", id="rollback-btn", variant="warning")
+            yield Button("Cancel", id="close-btn")
 
     def on_mount(self) -> None:
-        """Update display on mount."""
+        """Update display on mount and focus self."""
         self._update_display()
+        self.focus()
 
     def _format_iteration_info(self) -> str:
         """Format the iteration counter."""
@@ -387,7 +382,7 @@ class IterationExplorerDialog(ModalScreen[str]):
             return "No iterations"
         is_latest = self._current_index >= total - 1
         suffix = " (latest)" if is_latest else ""
-        return f"Iteration {self._current_index + 1} of {total}{suffix}"
+        return f"◀  Iteration {self._current_index + 1} of {total}{suffix}  ▶"
 
     def _update_display(self) -> None:
         """Update the display and notify parent to refresh view."""
@@ -420,17 +415,22 @@ class IterationExplorerDialog(ModalScreen[str]):
 
     def action_close(self) -> None:
         """Close and revert to initial position."""
-        self.dismiss(f"cancel:{self._initial_index}")
+        self.post_message(self.Closed(f"cancel:{self._initial_index}"))
+        self.remove()
 
     def action_select(self) -> None:
         """Select current iteration."""
-        self.dismiss(f"select:{self._current_index}")
+        self.post_message(self.Closed(f"select:{self._current_index}"))
+        self.remove()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle button presses."""
         if event.button.id == "close-btn":
-            self.dismiss(f"cancel:{self._initial_index}")
+            self.post_message(self.Closed(f"cancel:{self._initial_index}"))
+            self.remove()
         elif event.button.id == "select-btn":
-            self.dismiss(f"select:{self._current_index}")
+            self.post_message(self.Closed(f"select:{self._current_index}"))
+            self.remove()
         elif event.button.id == "rollback-btn":
-            self.dismiss(f"rollback:{self._current_index}")
+            self.post_message(self.Closed(f"rollback:{self._current_index}"))
+            self.remove()

@@ -4,7 +4,7 @@ from cadquery_agent.tui.widgets.code_editor import CodeDisplay, CodeEditor, Code
 from cadquery_agent.tui.widgets.input_prompt import InputPrompt, StatusBar
 from cadquery_agent.tui.widgets.progress_dialog import (
     EvaluationRetryDialog,
-    IterationExplorerDialog,
+    IterationExplorer,
     ProgressDialog,
     TimeoutDialog,
 )
@@ -21,7 +21,7 @@ __all__ = [
     "ErrorDisplay",
     "EvaluationRetryDialog",
     "InputPrompt",
-    "IterationExplorerDialog",
+    "IterationExplorer",
     "ProgressDialog",
     "StatusBar",
     "ScreenshotGrid",

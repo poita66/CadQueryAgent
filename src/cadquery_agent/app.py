@@ -38,7 +38,7 @@ from cadquery_agent.tui.screens.main import MainScreen
 from cadquery_agent.tui.widgets import (
     EvaluationRetryDialog,
     InputPrompt,
-    IterationExplorerDialog,
+    IterationExplorer,
     ProgressDialog,
     TimeoutDialog,
 )
@@ -280,11 +280,30 @@ class CadQueryAgentApp(App):
             main_screen.action_regenerate()
 
     def _do_explore_iterations(self) -> None:
-        """Open the iteration explorer dialog."""
+        """Open the iteration explorer widget."""
         if self.project.iteration_count == 0:
             self.notify("No iterations to explore", severity="warning")
             return
-        self.run_worker(self._show_iteration_explorer(), exclusive=True)
+
+        main_screen = self._get_main_screen()
+        if not main_screen:
+            return
+
+        # Check if explorer is already open
+        try:
+            main_screen.query_one("#iteration-explorer", IterationExplorer)
+            self.notify("Already exploring iterations", severity="warning")
+            return
+        except Exception:
+            pass
+
+        # Mount the explorer widget on the main screen
+        explorer = IterationExplorer(
+            self.project,
+            on_navigate=self._on_iteration_navigate,
+            id="iteration-explorer",
+        )
+        main_screen.mount(explorer)
 
     def _on_iteration_navigate(self, index: int) -> None:
         """Called when user navigates in the iteration explorer."""
@@ -293,15 +312,13 @@ class CadQueryAgentApp(App):
             self.project.set_viewed_index(index)
             main_screen._refresh_viewed_iteration()
 
-    async def _show_iteration_explorer(self) -> None:
-        """Show the iteration explorer dialog and handle result."""
-        result = await self.push_screen_wait(
-            IterationExplorerDialog(self.project, on_navigate=self._on_iteration_navigate)
-        )
-
+    def on_iteration_explorer_closed(self, event: IterationExplorer.Closed) -> None:
+        """Handle iteration explorer closing."""
         main_screen = self._get_main_screen()
         if not main_screen:
             return
+
+        result = event.result
 
         if result.startswith("cancel:"):
             # Revert to initial position
@@ -310,7 +327,7 @@ class CadQueryAgentApp(App):
             main_screen._refresh_viewed_iteration()
         elif result.startswith("select:"):
             # Keep the selected iteration (already shown via on_navigate)
-            pass
+            self.notify(f"Viewing iteration {self.project.viewed_index + 1}")
         elif result.startswith("rollback:"):
             # Rollback to the selected iteration
             index = int(result.split(":")[1])
@@ -318,6 +335,9 @@ class CadQueryAgentApp(App):
             self.project.rollback_to_viewed()
             main_screen._refresh_viewed_iteration()
             self.notify(f"Rolled back to iteration {index + 1}")
+
+        # Refocus input
+        main_screen.query_one("#input-prompt", InputPrompt).focus_input()
 
     def _do_open_in_editor(self) -> None:
         """Open code in external editor."""
