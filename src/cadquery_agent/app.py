@@ -39,7 +39,12 @@ from cadquery_agent.models import Project, ViewType
 from cadquery_agent.renderer.pyvista import PyVistaRenderer
 from cadquery_agent.storage.project import ProjectStorage
 from cadquery_agent.tui.screens.main import MainScreen
-from cadquery_agent.tui.widgets import InputPrompt, ProgressDialog, TimeoutDialog
+from cadquery_agent.tui.widgets import (
+    EvaluationRetryDialog,
+    InputPrompt,
+    ProgressDialog,
+    TimeoutDialog,
+)
 
 
 class HelpScreen(Screen):
@@ -1012,105 +1017,127 @@ class CadQueryAgentApp(App):
         max_attempts = self.settings.evaluation.max_fix_attempts
 
         current_code = self.project.current_code
-        issues_text = "\n".join(f"- {issue}" for issue in issues)
+        current_issues = issues
+        total_attempts = 0
 
-        for attempt in range(max_attempts):
-            if self._check_cancelled() or self._evaluation_cancelled:
-                self._notify("Evaluation fix cancelled")
-                return
+        while True:
+            issues_text = "\n".join(f"- {issue}" for issue in current_issues)
 
-            self._update_progress(f"Fixing issues (attempt {attempt + 1}/{max_attempts})...")
+            for _attempt in range(max_attempts):
+                total_attempts += 1
 
-            # Build fix prompt
-            prompt = build_evaluation_fix_prompt(
-                requirements_summary=requirements_summary,
-                current_code=current_code,
-                evaluation_feedback=issues_text,
+                if self._check_cancelled() or self._evaluation_cancelled:
+                    self._notify("Evaluation fix cancelled")
+                    return
+
+                self._update_progress(f"Fixing issues (attempt {total_attempts})...")
+
+                # Build fix prompt
+                prompt = build_evaluation_fix_prompt(
+                    requirements_summary=requirements_summary,
+                    current_code=current_code,
+                    evaluation_feedback=issues_text,
+                )
+
+                # Get current screenshots for context
+                screenshot_bytes = self._get_current_screenshot_bytes()
+                message = LLMMessage(
+                    role="user",
+                    content=prompt,
+                    images=list(screenshot_bytes.values()),
+                )
+
+                # Call LLM to fix
+                response = await client.generate(SYSTEM_PROMPT, [message])
+                fixed_code = extract_code_from_response(response.content)
+
+                if self._check_cancelled() or self._evaluation_cancelled:
+                    self._notify("Evaluation fix cancelled")
+                    return
+
+                self._update_progress(f"Executing fixed code (attempt {total_attempts})...")
+
+                # Execute fixed code with interruptible timeout
+                result = await self._execute_with_timeout(fixed_code)
+
+                if result is None:
+                    self._notify("Evaluation fix cancelled")
+                    return
+
+                if not result.success:
+                    self._notify(
+                        f"Fix attempt {total_attempts} failed to execute: {result.error}",
+                        severity="warning",
+                    )
+                    current_code = fixed_code
+                    continue
+
+                if self._check_cancelled():
+                    return
+
+                # Render and save in thread pool
+                self._update_progress("Rendering fixed design...")
+                loop = asyncio.get_event_loop()
+                with ThreadPoolExecutor() as pool:
+                    screenshot_bytes = await loop.run_in_executor(
+                        pool, self._renderer.render_views, result.result
+                    )
+                iteration_num = self.project.iteration_count + 1
+                screenshot_paths = self._storage.save_screenshots(
+                    self.project.id,
+                    iteration_num,
+                    screenshot_bytes,
+                )
+                self.project.add_iteration(
+                    code=fixed_code,
+                    modification_request="[Auto-fix from evaluation]",
+                    screenshots=screenshot_paths,
+                )
+                self._storage.save(self.project)
+
+                if main_screen:
+                    main_screen.update_project(self.project)
+
+                if self._check_cancelled() or self._evaluation_cancelled:
+                    self._notify("Evaluation fix cancelled")
+                    return
+
+                # Re-evaluate
+                self._update_progress("Re-evaluating fixed design...")
+
+                re_eval_result = await self._run_evaluation(auto_fix=False)
+
+                if re_eval_result and re_eval_result["passed"]:
+                    self._notify(
+                        f"✓ Fixed and passed after {total_attempts} attempt(s)!",
+                    )
+                    return
+
+                # Update for next attempt
+                current_code = fixed_code
+                if re_eval_result and re_eval_result["issues"]:
+                    current_issues = re_eval_result["issues"]
+                    issues_text = "\n".join(f"- {issue}" for issue in current_issues)
+
+            # Max attempts reached - ask user if they want to continue
+            self._hide_progress()
+
+            user_choice = await self.push_screen_wait(
+                EvaluationRetryDialog(
+                    attempts=total_attempts,
+                    issues=current_issues,
+                )
             )
 
-            # Get current screenshots for context
-            screenshot_bytes = self._get_current_screenshot_bytes()
-            message = LLMMessage(
-                role="user",
-                content=prompt,
-                images=list(screenshot_bytes.values()),
-            )
-
-            # Call LLM to fix
-            response = await client.generate(SYSTEM_PROMPT, [message])
-            fixed_code = extract_code_from_response(response.content)
-
-            if self._check_cancelled() or self._evaluation_cancelled:
-                self._notify("Evaluation fix cancelled")
-                return
-
-            self._update_progress(f"Executing fixed code (attempt {attempt + 1})...")
-
-            # Execute fixed code with interruptible timeout
-            result = await self._execute_with_timeout(fixed_code)
-
-            if result is None:
-                self._notify("Evaluation fix cancelled")
-                return
-
-            if not result.success:
+            if user_choice == "give_up":
                 self._notify(
-                    f"Fix attempt {attempt + 1} failed to execute: {result.error}",
+                    f"Gave up after {total_attempts} attempts",
                     severity="warning",
                 )
-                current_code = fixed_code
-                continue
-
-            if self._check_cancelled():
                 return
 
-            # Render and save in thread pool
-            self._update_progress("Rendering fixed design...")
-            loop = asyncio.get_event_loop()
-            with ThreadPoolExecutor() as pool:
-                screenshot_bytes = await loop.run_in_executor(
-                    pool, self._renderer.render_views, result.result
-                )
-            iteration_num = self.project.iteration_count + 1
-            screenshot_paths = self._storage.save_screenshots(
-                self.project.id,
-                iteration_num,
-                screenshot_bytes,
-            )
-            self.project.add_iteration(
-                code=fixed_code,
-                modification_request="[Auto-fix from evaluation]",
-                screenshots=screenshot_paths,
-            )
-            self._storage.save(self.project)
-
-            if main_screen:
-                main_screen.update_project(self.project)
-
-            if self._check_cancelled() or self._evaluation_cancelled:
-                self._notify("Evaluation fix cancelled")
-                return
-
-            # Re-evaluate
-            self._update_progress("Re-evaluating fixed design...")
-
-            re_eval_result = await self._run_evaluation(auto_fix=False)
-
-            if re_eval_result and re_eval_result["passed"]:
-                self._notify(
-                    f"✓ Fixed and passed after {attempt + 1} attempt(s)!",
-                )
-                return
-
-            # Update for next attempt
-            current_code = fixed_code
-            if re_eval_result and re_eval_result["issues"]:
-                issues_text = "\n".join(f"- {issue}" for issue in re_eval_result["issues"])
-
-        self._notify(
-            f"Could not fix all issues after {max_attempts} attempts",
-            severity="warning",
-        )
+            # User wants to continue - show progress again
+            self._show_progress("Fixing Issues", f"Continuing (attempt {total_attempts + 1})...")
 
     def _cancel_evaluation(self) -> None:
         """Cancel any running evaluation."""

@@ -90,6 +90,95 @@ class TimeoutDialog(ModalScreen[str]):
         self.dismiss("cancel")
 
 
+class EvaluationRetryDialog(ModalScreen[str]):
+    """Dialog shown when evaluation fixes have failed, asking user to continue or give up."""
+
+    DEFAULT_CSS = """
+    EvaluationRetryDialog {
+        align: center middle;
+        background: rgba(0, 0, 0, 0.6);
+    }
+
+    EvaluationRetryDialog > Vertical {
+        width: 65;
+        height: auto;
+        max-height: 24;
+        background: $surface;
+        border: tall $warning;
+        padding: 1 2;
+    }
+
+    EvaluationRetryDialog #title {
+        text-align: center;
+        text-style: bold;
+        width: 100%;
+        margin-bottom: 1;
+        color: $warning;
+    }
+
+    EvaluationRetryDialog #message {
+        text-align: center;
+        width: 100%;
+        margin-bottom: 1;
+    }
+
+    EvaluationRetryDialog Horizontal {
+        width: 100%;
+        height: auto;
+        align: center middle;
+    }
+
+    EvaluationRetryDialog Button {
+        margin: 0 1;
+    }
+    """
+
+    BINDINGS = [
+        ("escape", "give_up", "Give Up"),
+    ]
+
+    def __init__(
+        self,
+        attempts: int,
+        issues: list[str],
+        *,
+        name: str | None = None,
+        id: str | None = None,
+        classes: str | None = None,
+    ) -> None:
+        super().__init__(name=name, id=id, classes=classes)
+        self._attempts = attempts
+        self._issues = issues
+
+    def compose(self) -> ComposeResult:
+        issues_text = "\n".join(f"• {issue}" for issue in self._issues[:3])
+        if len(self._issues) > 3:
+            issues_text += f"\n  ...and {len(self._issues) - 3} more"
+
+        with Vertical():
+            yield Label("⚠ Evaluation Fix Failed", id="title")
+            yield Label(
+                f"After {self._attempts} attempts, issues remain:\n\n"
+                f"{issues_text}\n\n"
+                "Would you like to continue trying?",
+                id="message",
+            )
+            with Horizontal():
+                yield Button("Keep Trying", id="continue", variant="primary")
+                yield Button("Give Up", id="give_up", variant="error")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Handle button press."""
+        if event.button.id == "continue":
+            self.dismiss("continue")
+        else:
+            self.dismiss("give_up")
+
+    def action_give_up(self) -> None:
+        """Handle escape key to give up."""
+        self.dismiss("give_up")
+
+
 class ProgressDialog(ModalScreen[bool]):
     """A modal dialog showing progress of a background task with cancel option."""
 
