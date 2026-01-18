@@ -3,7 +3,7 @@
 import contextlib
 
 from textual.app import ComposeResult
-from textual.containers import Center, Horizontal, Vertical
+from textual.containers import Horizontal, Vertical
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widget import Widget
@@ -182,44 +182,46 @@ class EvaluationRetryDialog(ModalScreen[str]):
         self.dismiss("give_up")
 
 
-class ProgressDialog(ModalScreen[bool]):
-    """A modal dialog showing progress of a background task with cancel option."""
+class ProgressDialog(Widget):
+    """A floating widget showing progress of a background task with cancel option."""
+
+    can_focus = True
 
     DEFAULT_CSS = """
     ProgressDialog {
-        align: right bottom;
-        background: transparent;
+        dock: bottom;
+        layer: overlay;
+        width: 100%;
+        height: auto;
+        background: $surface;
+        border-top: tall $primary;
         padding: 1 2;
     }
 
-    ProgressDialog > Vertical {
-        width: 45;
+    ProgressDialog Horizontal {
+        width: 100%;
         height: auto;
-        max-height: 12;
-        background: $surface;
-        border: tall $primary;
-        padding: 1 2;
+        align: center middle;
     }
 
     ProgressDialog #title {
-        text-align: center;
+        width: auto;
         text-style: bold;
-        width: 100%;
+        margin-right: 2;
     }
 
     ProgressDialog #status {
-        text-align: center;
-        width: 100%;
+        width: 1fr;
         color: $text-muted;
     }
 
     ProgressDialog ProgressBar {
-        width: 100%;
-        margin: 1 0;
+        width: 20;
+        margin: 0 2;
     }
 
     ProgressDialog #cancel-button {
-        width: 100%;
+        width: auto;
     }
     """
 
@@ -242,17 +244,15 @@ class ProgressDialog(ModalScreen[bool]):
         self._cancelled = False
 
     def compose(self) -> ComposeResult:
-        with Vertical():
+        with Horizontal():
             yield Label(self._title, id="title")
             yield ProgressBar(id="progress")
             yield Label(self._status, id="status")
-            with Center():
-                yield Button("Cancel", id="cancel-button", variant="error")
+            yield Button("Cancel", id="cancel-button", variant="error")
 
     def on_mount(self) -> None:
         """Start the indeterminate progress animation."""
         progress = self.query_one("#progress", ProgressBar)
-        # Set indeterminate mode (no total)
         progress.update(total=None)
 
     def update_status(self, status: str) -> None:
@@ -271,12 +271,12 @@ class ProgressDialog(ModalScreen[bool]):
         """Handle cancel button press."""
         if event.button.id == "cancel-button":
             self._cancelled = True
-            self.dismiss(True)
+            self.remove()
 
     def action_cancel(self) -> None:
         """Handle escape key to cancel."""
         self._cancelled = True
-        self.dismiss(True)
+        self.remove()
 
     @property
     def cancelled(self) -> bool:
@@ -284,8 +284,8 @@ class ProgressDialog(ModalScreen[bool]):
         return self._cancelled
 
     def complete(self) -> None:
-        """Mark the operation as complete and close the dialog."""
-        self.dismiss(False)
+        """Mark the operation as complete and close."""
+        self.remove()
 
 
 class IterationExplorer(Widget):

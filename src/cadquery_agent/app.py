@@ -1250,8 +1250,18 @@ class CadQueryAgentApp(App):
     def _show_progress(self, title: str = "Processing", status: str = "Please wait...") -> None:
         """Show the progress dialog."""
         self._task_cancelled = False
-        self._progress_dialog = ProgressDialog(title=title, status=status)
-        self.push_screen(self._progress_dialog)
+        main_screen = self._get_main_screen()
+        if main_screen:
+            # Remove existing progress dialog if any
+            try:
+                existing = main_screen.query_one("#progress-dialog", ProgressDialog)
+                existing.remove()
+            except Exception:
+                pass
+            self._progress_dialog = ProgressDialog(
+                title=title, status=status, id="progress-dialog"
+            )
+            main_screen.mount(self._progress_dialog)
 
     def _update_progress(self, status: str, title: str | None = None) -> None:
         """Update the progress dialog status, creating one if needed."""
