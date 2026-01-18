@@ -46,6 +46,7 @@ class MainScreen(Screen):
         ("f5", "rerender", "Re-render"),
         ("ctrl+r", "regenerate", "Regenerate"),
         ("ctrl+e", "toggle_edit", "Edit Code"),
+        ("ctrl+o", "open_in_editor", "Open Editor"),
         ("ctrl+s", "save", "Save"),
         ("ctrl+x", "export", "Export"),
         ("ctrl+n", "new_project", "New"),
@@ -191,6 +192,13 @@ class MainScreen(Screen):
             self.app.notify("No code to render", severity="warning")
             return
         self.app.run_worker(self.app._rerender_current(), exclusive=True)
+
+    def action_open_in_editor(self) -> None:
+        """Open code in external editor."""
+        if not self.project.current_code:
+            self.app.notify("No code to edit", severity="warning")
+            return
+        self.app.run_worker(self.app._open_in_editor(), exclusive=True)
 
     def action_regenerate(self) -> None:
         """Regenerate current design."""

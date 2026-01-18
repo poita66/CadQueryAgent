@@ -2,6 +2,10 @@
 
 import asyncio
 import contextlib
+import os
+import shutil
+import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -63,6 +67,7 @@ class HelpScreen(Screen):
 - /load ID  - Load a project by ID
 - /list     - Browse and load saved projects
 - /render   - Re-render current code
+- /editor   - Open code in external editor
 - /eval     - Evaluate design against requirements
 - /cancel   - Cancel running evaluation
 - /export   - Export current model (step, stl, py)
@@ -73,6 +78,7 @@ class HelpScreen(Screen):
 - Ctrl+V    - Evaluate design
 - Ctrl+R    - Regenerate current design
 - Ctrl+E    - Toggle code editing mode
+- Ctrl+O    - Open code in external editor
 - Ctrl+S    - Save project
 - Ctrl+X    - Export model
 - Ctrl+N    - New project
@@ -108,6 +114,7 @@ class CadQueryCommands(Provider):
             ("Re-render", "F5", "rerender", "Re-render current code without calling LLM"),
             ("Regenerate", "Ctrl+R", "regenerate", "Regenerate current design from scratch"),
             ("Edit Code", "Ctrl+E", "toggle_edit", "Toggle code editing mode"),
+            ("Open in Editor", "Ctrl+O", "open_in_editor", "Open code in default external editor"),
             ("Save Project", "Ctrl+S", "save", "Save current project"),
             ("Export Model", "Ctrl+X", "export", "Export model to STEP, STL, or Python"),
             ("New Project", "Ctrl+N", "new_project", "Start a new design project"),
@@ -128,6 +135,7 @@ class CadQueryCommands(Provider):
             ("Load Project", "/load", "Load a saved project by ID"),
             ("List Projects", "/list", "Browse and load saved projects"),
             ("Re-render", "/render", "Re-render current code"),
+            ("Open in Editor", "/editor", "Open code in default external editor"),
             ("Evaluate", "/eval", "Evaluate design against requirements"),
             ("Cancel", "/cancel", "Cancel running evaluation"),
             ("Export", "/export", "Export model (step, stl, py)"),
@@ -269,6 +277,8 @@ class CadQueryAgentApp(App):
             self._list_projects()
         elif cmd == "render":
             self.run_worker(self._rerender_current(), exclusive=True)
+        elif cmd == "editor":
+            self.run_worker(self._open_in_editor(), exclusive=True)
         elif cmd == "eval":
             self.run_worker(self._run_evaluation(show_dialog=True), exclusive=True)
         elif cmd == "cancel":
@@ -396,6 +406,7 @@ class CadQueryAgentApp(App):
         if main_screen:
             try:
                 from cadquery_agent.tui.widgets import CodePanel
+
                 code_panel = main_screen.query_one("#code-panel", CodePanel)
                 code_panel.set_code(code)
             except Exception:
@@ -539,6 +550,159 @@ class CadQueryAgentApp(App):
 
         # Save project
         self._storage.save(self.project)
+
+    async def _open_in_editor(self) -> None:
+        """Open current code in the default external editor and re-render when done."""
+        main_screen = self._get_main_screen()
+        code = self.project.current_code
+
+        if not code:
+            self._notify("No code to edit", severity="warning")
+            return
+
+        # Create a temp file with the code
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".py",
+            prefix="cadquery_",
+            delete=False,
+        ) as f:
+            f.write(code)
+            temp_path = Path(f.name)
+
+        try:
+            # Get the editor command
+            editor = self._get_editor_command()
+            if not editor:
+                self._notify(
+                    "No editor found. Set $EDITOR or $VISUAL environment variable.",
+                    severity="error",
+                )
+                return
+
+            self._notify(f"Opening in {editor}... Save and close to re-render.")
+
+            # Suspend the TUI and run the editor
+            with self.suspend():
+                # Run the editor and wait for it to complete
+                try:
+                    subprocess.run([editor, str(temp_path)], check=True)
+                except subprocess.CalledProcessError as e:
+                    self._notify(f"Editor exited with error: {e}", severity="error")
+                    return
+                except FileNotFoundError:
+                    self._notify(f"Editor not found: {editor}", severity="error")
+                    return
+
+            # Read the edited code
+            edited_code = temp_path.read_text()
+
+            # Check if code changed
+            if edited_code == code:
+                self._notify("No changes made")
+                return
+
+            # Update the code panel immediately
+            if main_screen:
+                try:
+                    from cadquery_agent.tui.widgets import CodePanel
+
+                    code_panel = main_screen.query_one("#code-panel", CodePanel)
+                    code_panel.set_code(edited_code)
+                except Exception:
+                    pass
+
+            # Execute and render the new code
+            self._show_progress("Re-rendering", "Executing edited code...")
+
+            if main_screen:
+                main_screen.set_loading(True)
+
+            try:
+                result = await self._execute_with_timeout(edited_code)
+
+                if result is None or self._check_cancelled():
+                    self._notify("Re-render cancelled")
+                    return
+
+                if not result.success:
+                    if main_screen:
+                        main_screen.set_error(result.error)
+                    self._notify(f"Execution error: {result.error}", severity="error")
+                    # Still save the code as a new iteration with error
+                    self.project.add_iteration(
+                        code=edited_code,
+                        modification_request="[Edited in external editor]",
+                        error=result.error,
+                    )
+                    self._storage.save(self.project)
+                    if main_screen:
+                        main_screen.update_project(self.project)
+                    return
+
+                # Clear any previous error
+                if main_screen:
+                    main_screen.set_error(None)
+
+                self._update_progress("Rendering views...")
+
+                # Render screenshots in thread pool
+                loop = asyncio.get_event_loop()
+                with ThreadPoolExecutor() as pool:
+                    screenshot_bytes = await loop.run_in_executor(
+                        pool, self._renderer.render_views, result.result
+                    )
+
+                if self._check_cancelled():
+                    return
+
+                # Save screenshots
+                iteration_num = self.project.iteration_count + 1
+                screenshot_paths = self._storage.save_screenshots(
+                    self.project.id,
+                    iteration_num,
+                    screenshot_bytes,
+                )
+
+                # Add new iteration
+                self.project.add_iteration(
+                    code=edited_code,
+                    modification_request="[Edited in external editor]",
+                    screenshots=screenshot_paths,
+                )
+
+                self._storage.save(self.project)
+
+                if main_screen:
+                    main_screen.update_project(self.project)
+
+                self._notify("Code updated and re-rendered successfully")
+
+            finally:
+                self._hide_progress()
+                if main_screen:
+                    main_screen.set_loading(False)
+
+        finally:
+            # Clean up temp file
+            with contextlib.suppress(Exception):
+                temp_path.unlink()
+
+    def _get_editor_command(self) -> str | None:
+        """Get the editor command from environment or common defaults."""
+        # Check environment variables first
+        for var in ("VISUAL", "EDITOR"):
+            editor = os.environ.get(var)
+            if editor:
+                return editor
+
+        # Try common editors
+        common_editors = ["code", "vim", "nvim", "nano", "vi", "emacs", "gedit", "kate"]
+        for editor in common_editors:
+            if shutil.which(editor):
+                return editor
+
+        return None
 
     async def _handle_execution_error(
         self,
