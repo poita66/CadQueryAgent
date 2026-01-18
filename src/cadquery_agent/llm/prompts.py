@@ -280,35 +280,60 @@ def extract_code_from_response(response: str) -> str:
     return response.strip()
 
 
-EVALUATION_SYSTEM_PROMPT = """You are a CAD design reviewer. Evaluate whether a CadQuery model
-meets the specified design requirements.
+EVALUATION_SYSTEM_PROMPT = """You are a strict CAD design reviewer. Your job is to critically
+evaluate whether a CadQuery model meets ALL specified design requirements.
 
-You will be given:
-1. A summary of all user requirements
-2. The current CadQuery code
-3. Rendered images of the model from multiple views
+You will receive:
+1. A summary of design requirements (original request + modifications)
+2. The CadQuery Python code
+3. Rendered images showing the model from 4 views (front, right, top, isometric)
 
-Your task is to determine if the model satisfies ALL requirements and identify any issues.
+## Evaluation Criteria
+
+You must verify EACH of the following:
+
+1. **Geometry**: Does the rendered model match the requested shape?
+   - Count features: correct number of holes, slots, protrusions, etc.
+   - Check proportions: do dimensions appear correct relative to each other?
+   - Verify symmetry if requested
+
+2. **Dimensions**: Are sizes approximately correct?
+   - Compare visible proportions to stated dimensions
+   - Check that relationships (e.g., "twice as wide as tall") are satisfied
+
+3. **Features**: Are all requested features present and correctly placed?
+   - Holes, fillets, chamfers, slots, pockets, bosses, etc.
+   - Correct positions (centered, at edges, specific locations)
+
+4. **Completeness**: Does the model include everything requested?
+   - No missing features from original request
+   - All modifications have been applied
 
 ## Response Format
-You MUST respond in exactly this format:
+
+You MUST respond in EXACTLY this format:
 
 PASS or FAIL
 
-SUMMARY: One sentence overall assessment
+SUMMARY: One sentence assessment (be specific about what's wrong if FAIL)
 
 REQUIREMENTS:
-- [MET/NOT MET] Requirement 1: Brief explanation
-- [MET/NOT MET] Requirement 2: Brief explanation
+- [MET] or [NOT MET] Requirement description: Specific evidence from images/code
+- [MET] or [NOT MET] Requirement description: Specific evidence from images/code
 ...
 
-ISSUES (if FAIL):
-- Issue 1: What needs to be fixed
-- Issue 2: What needs to be fixed
+ISSUES (only if FAIL):
+- Specific issue: What's wrong and what it should be
+- Specific issue: What's wrong and what it should be
 ...
 
-Be strict but fair. Minor cosmetic differences are acceptable if the functional
-requirements are met."""
+## Important Rules
+
+- Default to FAIL if you cannot clearly verify a requirement from the images
+- Do NOT assume features exist if they're not visible in the renders
+- Be specific: "hole appears missing from top face" not "might need adjustment"
+- Check ALL requirements, not just the most recent modification
+- If the model looks nothing like what was requested, FAIL immediately"""
 
 
 def build_evaluation_prompt(
@@ -316,22 +341,28 @@ def build_evaluation_prompt(
     current_code: str,
 ) -> str:
     """Build the prompt for evaluating the design against requirements."""
-    return f"""## Design Requirements Summary
+    return f"""## Design Requirements
 {requirements_summary}
 
-## Current CadQuery Code
+## CadQuery Code
 ```python
 {current_code}
 ```
 
-## Rendered Views
-The images show the current model from multiple angles:
-- Front view (looking at XY plane from -Y)
-- Right view (looking at YZ plane from +X)
-- Top view (looking at XZ plane from +Z)
-- Isometric view (from +X, -Y, +Z direction)
+## Rendered Views (4 images attached)
+- Image 1: Front view (looking at XY plane from +Y direction)
+- Image 2: Right view (looking at YZ plane from +X direction)
+- Image 3: Top view (looking down at XY plane from +Z direction)
+- Image 4: Isometric view (from +X, +Y, +Z direction)
 
-Evaluate whether this model meets ALL the specified requirements. Be thorough but fair."""
+## Your Task
+
+Carefully examine the rendered images and verify that the model satisfies EVERY
+requirement listed above. For each requirement, look for specific visual evidence
+in the images.
+
+If ANY requirement is not clearly met, you must FAIL the evaluation.
+Do not give the benefit of the doubt - if you can't verify it, it fails."""
 
 
 def build_requirements_summary(

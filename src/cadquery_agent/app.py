@@ -870,6 +870,37 @@ class CadQueryAgentApp(App):
             self._notify("No requirements to evaluate against", severity="warning")
             return None
 
+        # Check if current iteration has an error - auto-fail
+        current_error = self.project.current_error
+        if current_error:
+            result = {
+                "passed": False,
+                "summary": "Code has execution errors and cannot be evaluated",
+                "requirements": [],
+                "issues": [f"Execution error: {current_error}"],
+                "raw": f"FAIL - Execution error: {current_error}",
+            }
+            self._notify(f"✗ Evaluation FAILED: {result['summary']}", severity="warning")
+            if main_screen:
+                main_screen.set_evaluation_result(result)
+
+            # Auto-fix if enabled
+            if auto_fix is None:
+                auto_fix = self.settings.evaluation.auto_fix_on_fail
+            if auto_fix:
+                # Use error fix flow instead of evaluation fix
+                await self._handle_execution_error(
+                    self.project.current_code,
+                    current_error,
+                )
+            return result
+
+        # Check if we have screenshots for the current iteration
+        viewed_iter = self.project.viewed_iteration
+        if not viewed_iter or not viewed_iter.screenshots:
+            self._notify("No screenshots to evaluate - render first", severity="warning")
+            return None
+
         # Check if auto_fix should be used
         if auto_fix is None:
             auto_fix = self.settings.evaluation.auto_fix_on_fail
