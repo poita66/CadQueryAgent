@@ -201,16 +201,19 @@ class MainScreen(Screen):
         self.app.run_worker(self.app._open_in_editor(), exclusive=True)
 
     def action_regenerate(self) -> None:
-        """Regenerate current design."""
-        self.app.post_message_to_app("regenerate")
+        """Regenerate current design from scratch."""
+        if not self.project.original_request:
+            self.app.notify("No design to regenerate", severity="warning")
+            return
+        self.app.run_worker(self.app._regenerate(), exclusive=True)
 
     def action_save(self) -> None:
         """Save current project."""
-        self.app.post_message_to_app("save")
+        self.app._save_project()
 
     def action_export(self) -> None:
-        """Show export screen."""
-        self.app.push_screen("export")
+        """Export model to STEP format."""
+        self.app._export_model("step")
 
     def action_prev_iteration(self) -> None:
         """Navigate to previous iteration."""

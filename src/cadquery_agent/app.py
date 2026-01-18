@@ -391,6 +391,31 @@ class CadQueryAgentApp(App):
         # Execute and render
         await self._execute_and_render(code, modification_request)
 
+    async def _regenerate(self) -> None:
+        """Regenerate the design from scratch using the original request."""
+        main_screen = self._get_main_screen()
+        if not main_screen:
+            return
+
+        if not self.project.original_request:
+            self._notify("No design to regenerate", severity="warning")
+            return
+
+        main_screen.set_loading(True)
+        self._show_progress("Regenerating Design", "Calling LLM...")
+
+        try:
+            await self._generate_initial(self.project.original_request)
+
+            if not self._check_cancelled():
+                main_screen.update_project(self.project)
+
+        except Exception as e:
+            self._notify(f"Regeneration error: {e}", severity="error")
+        finally:
+            self._hide_progress()
+            main_screen.set_loading(False)
+
     async def _execute_and_render(
         self,
         code: str,
@@ -717,9 +742,20 @@ class CadQueryAgentApp(App):
         current_code = failed_code
         current_error = error
 
+        def save_failed_iteration() -> None:
+            """Save the current failed code to project history."""
+            self.project.add_iteration(
+                code=current_code,
+                error=current_error,
+            )
+            self._storage.save(self.project)
+            if main_screen:
+                main_screen.update_project(self.project)
+
         for attempt in range(max_retries):
             if self._check_cancelled():
-                self._notify("Fix cancelled")
+                self._notify("Fix cancelled - saving failed code")
+                save_failed_iteration()
                 return
 
             # Show the error immediately in the UI
@@ -744,7 +780,8 @@ class CadQueryAgentApp(App):
             response = await client.generate(SYSTEM_PROMPT, [message])
 
             if self._check_cancelled():
-                self._notify("Fix cancelled")
+                self._notify("Fix cancelled - saving failed code")
+                save_failed_iteration()
                 return
 
             fixed_code = extract_code_from_response(response.content)
@@ -755,7 +792,8 @@ class CadQueryAgentApp(App):
             result = await self._execute_with_timeout(fixed_code)
 
             if result is None:
-                self._notify("Fix cancelled")
+                self._notify("Fix cancelled - saving failed code")
+                save_failed_iteration()
                 return
 
             if result.success:
