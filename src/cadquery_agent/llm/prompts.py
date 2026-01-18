@@ -327,13 +327,24 @@ ISSUES (only if FAIL):
 - Specific issue: What's wrong and what it should be
 ...
 
-## Important Rules
+## Critical Rules (YOU MUST FOLLOW THESE)
 
-- Default to FAIL if you cannot clearly verify a requirement from the images
-- Do NOT assume features exist if they're not visible in the renders
-- Be specific: "hole appears missing from top face" not "might need adjustment"
-- Check ALL requirements, not just the most recent modification
-- If the model looks nothing like what was requested, FAIL immediately"""
+1. FAIL IMMEDIATELY if the model looks fundamentally different from the requirements
+2. FAIL if ANY single requirement cannot be verified in the images
+3. DO NOT give partial credit - either ALL requirements are met or it FAILS
+4. DO NOT assume features exist if they're not clearly visible
+5. DO NOT be lenient or "helpful" - strict evaluation only
+6. Check EVERY requirement, including the original request AND all modifications
+
+## Common Reasons to FAIL
+
+- Missing features (no ball on post, no fillet, no hole, etc.)
+- Wrong shape (hollow instead of solid, square instead of round)
+- Missing parts entirely
+- Proportions completely wrong
+- Model bears no resemblance to requirements
+
+Remember: Your job is to CATCH problems, not to approve designs. When in doubt, FAIL."""
 
 
 def build_evaluation_prompt(
@@ -373,14 +384,19 @@ def build_requirements_summary(
     Build a summary of all user requirements for evaluation.
 
     Combines the original request with all modification requests
-    to create a comprehensive requirements list.
+    to create a comprehensive requirements checklist.
     """
-    parts = [f"Original request: {original_request}"]
+    parts = ["The model MUST satisfy ALL of the following requirements:"]
+    parts.append("")
+    parts.append(f"[ ] REQUIREMENT 1 (Original): {original_request}")
 
     if modification_requests:
-        parts.append("\nSubsequent modifications:")
-        for i, req in enumerate(modification_requests, 1):
-            parts.append(f"{i}. {req}")
+        for i, req in enumerate(modification_requests, 2):
+            parts.append(f"[ ] REQUIREMENT {i}: {req}")
+
+    parts.append("")
+    parts.append("IMPORTANT: ALL requirements above must be verified in the rendered images.")
+    parts.append("If ANY checkbox cannot be marked as satisfied, the evaluation must FAIL.")
 
     return "\n".join(parts)
 
@@ -422,6 +438,8 @@ def parse_evaluation_response(response: str) -> dict:
         - issues: list of str (if failed)
         - raw: str (original response)
     """
+    import re
+
     response = response.strip()
     lines = response.split("\n")
 
@@ -433,10 +451,14 @@ def parse_evaluation_response(response: str) -> dict:
         "raw": response,
     }
 
-    # Check first line for PASS/FAIL
+    # Check first line for PASS/FAIL - be flexible with formatting
     if lines:
-        first_line = lines[0].strip().upper()
-        result["passed"] = first_line == "PASS"
+        # Remove markdown, punctuation, extra whitespace
+        first_line = re.sub(r"[*_#\-\.]", "", lines[0]).strip().upper()
+        # Check if it contains PASS (and not FAIL)
+        if "PASS" in first_line and "FAIL" not in first_line:
+            result["passed"] = True
+        # Default is False (FAIL)
 
     # Parse the rest
     current_section = None

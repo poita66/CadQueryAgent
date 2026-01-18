@@ -939,6 +939,17 @@ class CadQueryAgentApp(App):
                 current_code=self.project.current_code,
             )
 
+            # Debug: log what we're sending
+            import logging
+
+            logger = logging.getLogger(__name__)
+            logger.info("=== EVALUATION DEBUG ===")
+            logger.info(f"Requirements summary:\n{requirements_summary}")
+            logger.info(f"Number of screenshots: {len(screenshot_bytes)}")
+            logger.info(f"Screenshot sizes: {[(k, len(v)) for k, v in screenshot_bytes.items()]}")
+            logger.info(f"Full prompt:\n{prompt}")
+            logger.info("=== END DEBUG ===")
+
             client = self.get_llm_client()
             message = LLMMessage(
                 role="user",
@@ -953,9 +964,14 @@ class CadQueryAgentApp(App):
                 self._notify("Evaluation cancelled")
                 return None
 
+            # Debug: log raw response
+            logger.info(f"=== RAW EVAL RESPONSE ===\n{response.content}\n=== END ===")
+
             # Parse response
             result = parse_evaluation_response(response.content)
             self._last_evaluation_result = result
+
+            logger.info(f"Parsed result: passed={result['passed']}, summary={result['summary']}")
 
             # Show result
             if result["passed"]:
