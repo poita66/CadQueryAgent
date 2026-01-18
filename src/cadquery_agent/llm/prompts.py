@@ -30,8 +30,14 @@ result = cq.Workplane("XY").box(10, 10, 10).edges(">Z").chamfer(1)
 
 ### Holes
 ```python
+# Simple through-hole
 result = cq.Workplane("XY").box(20, 20, 10).faces(">Z").workplane().hole(5)
+
+# Counterbore hole: diameter, cboreDiameter, cboreDepth
 result = cq.Workplane("XY").box(20, 20, 10).faces(">Z").workplane().cboreHole(5, 8, 3)
+
+# Countersunk hole: diameter, cskDiameter, cskAngle (82° for flat head, 90° for oval)
+result = cq.Workplane("XY").box(20, 20, 10).faces(">Z").workplane().cskHole(6, 12, 82)
 ```
 
 ### Extrusion from sketch
@@ -95,23 +101,27 @@ result.add(nut, name="nut", loc=cq.Location((0, 0, 18)))
 
 ## Common Pitfalls & Solutions
 
-1. **Fillet/chamfer too large**: Radius must be < half the smallest edge length
+1. **forConstruction=True cannot be extruded**: Construction geometry is only for reference
+   - WRONG: `.rect(10, 10, forConstruction=True).extrude(5)` - fails
+   - RIGHT: `.rect(10, 10).extrude(5)` - works
+
+2. **Fillet/chamfer too large**: Radius must be < half the smallest edge length
    - WRONG: `box(10,10,10).fillet(6)` - radius 6 > half of 10
    - RIGHT: `box(10,10,10).fillet(2)` - radius 2 is safe
 
-2. **Empty selection**: Selectors return no geometry
+3. **Empty selection**: Selectors return no geometry
    - Debug by using simpler selectors first
    - Use `.edges()` with no args to see all edges
 
-3. **Boolean fails**: Shapes don't intersect or are invalid
+4. **Boolean fails**: Shapes don't intersect or are invalid
    - Ensure shapes actually overlap for cut/intersect
    - Use `.clean()` after complex boolean operations
 
-4. **Workplane context lost**: Operation returns wrong type
+5. **Workplane context lost**: Operation returns wrong type
    - Use `.workplane()` to re-establish context after face selection
    - Chain operations properly: `.faces(">Z").workplane().hole(5)`
 
-5. **Sketch not closed**: Extrude fails on open wire
+6. **Sketch not closed**: Extrude fails on open wire
    - Ensure sketch profile is fully closed
    - Use `.close()` if drawing with lines/arcs
 
