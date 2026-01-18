@@ -287,20 +287,21 @@ class ProgressDialog(ModalScreen[bool]):
 
 
 class IterationExplorerDialog(ModalScreen[str]):
-    """Modal dialog for exploring and navigating between iterations."""
+    """Overlay dialog for exploring iterations while viewing code/screenshots."""
 
     DEFAULT_CSS = """
     IterationExplorerDialog {
-        align: center middle;
-        background: $surface-darken-1 50%;
+        align: right bottom;
+        background: transparent;
+        padding: 1 2;
     }
 
     IterationExplorerDialog > Vertical {
-        width: 60;
+        width: 50;
         height: auto;
-        max-height: 20;
+        max-height: 12;
         background: $surface;
-        border: tall $primary;
+        border: tall $accent;
         padding: 1 2;
     }
 
@@ -308,37 +309,26 @@ class IterationExplorerDialog(ModalScreen[str]):
         text-align: center;
         text-style: bold;
         width: 100%;
-        margin-bottom: 1;
+        color: $accent;
     }
 
     IterationExplorerDialog #iteration-info {
         text-align: center;
         width: 100%;
-        color: $accent;
-        text-style: bold;
-        margin-bottom: 1;
-    }
-
-    IterationExplorerDialog #modification {
-        width: 100%;
-        height: auto;
-        max-height: 6;
-        margin-bottom: 1;
-        padding: 1;
-        background: $surface-darken-1;
+        margin: 1 0;
     }
 
     IterationExplorerDialog #nav-hint {
         text-align: center;
         width: 100%;
         color: $text-muted;
-        margin-bottom: 1;
     }
 
     IterationExplorerDialog Horizontal {
         width: 100%;
         height: auto;
         align: center middle;
+        margin-top: 1;
     }
 
     IterationExplorerDialog Button {
@@ -355,14 +345,16 @@ class IterationExplorerDialog(ModalScreen[str]):
     """
 
     BINDINGS = [
-        ("left", "prev", "Previous"),
-        ("right", "next", "Next"),
+        ("left", "prev", "◀ Prev"),
+        ("right", "next", "Next ▶"),
         ("escape", "close", "Close"),
+        ("enter", "select", "Select"),
     ]
 
     def __init__(
         self,
         project: Project,
+        on_navigate: callable = None,
         *,
         name: str | None = None,
         id: str | None = None,
@@ -371,20 +363,21 @@ class IterationExplorerDialog(ModalScreen[str]):
         super().__init__(name=name, id=id, classes=classes)
         self._project = project
         self._current_index = project.viewed_index
+        self._initial_index = project.viewed_index
+        self._on_navigate = on_navigate
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label("Iteration History", id="title")
+            yield Label("◀ ▶ Explore Iterations", id="title")
             yield Label(self._format_iteration_info(), id="iteration-info")
-            yield Label(self._format_modification(), id="modification")
-            yield Label("◀ / ▶  Navigate   •   Enter: Select   •   Esc: Cancel", id="nav-hint")
+            yield Label("←/→ navigate • Enter select • Esc cancel", id="nav-hint")
             with Horizontal():
-                yield Button("Select This", id="select-btn", variant="primary")
-                yield Button("Rollback Here", id="rollback-btn", variant="warning")
-                yield Button("Close", id="close-btn")
+                yield Button("Select", id="select-btn", variant="primary")
+                yield Button("Rollback", id="rollback-btn", variant="warning")
+                yield Button("Cancel", id="close-btn")
 
     def on_mount(self) -> None:
-        """Update rollback button visibility."""
+        """Update display on mount."""
         self._update_display()
 
     def _format_iteration_info(self) -> str:
@@ -392,27 +385,14 @@ class IterationExplorerDialog(ModalScreen[str]):
         total = self._project.iteration_count
         if total == 0:
             return "No iterations"
-        return f"Iteration {self._current_index + 1} of {total}"
-
-    def _format_modification(self) -> str:
-        """Format the modification request for current iteration."""
-        if self._project.iteration_count == 0:
-            return "No iterations yet"
-        iterations = self._project.iterations
-        if 0 <= self._current_index < len(iterations):
-            iteration = iterations[self._current_index]
-            if iteration.modification_request:
-                return iteration.modification_request[:200]
-            elif iteration.number == 1:
-                return f"Initial: {self._project.original_request[:150]}"
-            return "(No modification request)"
-        return ""
+        is_latest = self._current_index >= total - 1
+        suffix = " (latest)" if is_latest else ""
+        return f"Iteration {self._current_index + 1} of {total}{suffix}"
 
     def _update_display(self) -> None:
-        """Update the display with current iteration info."""
+        """Update the display and notify parent to refresh view."""
         with contextlib.suppress(Exception):
             self.query_one("#iteration-info", Label).update(self._format_iteration_info())
-            self.query_one("#modification", Label).update(self._format_modification())
 
             # Show rollback button only when not at latest
             rollback_btn = self.query_one("#rollback-btn", Button)
@@ -421,6 +401,10 @@ class IterationExplorerDialog(ModalScreen[str]):
                 rollback_btn.remove_class("visible")
             else:
                 rollback_btn.add_class("visible")
+
+        # Notify parent to update the main view
+        if self._on_navigate:
+            self._on_navigate(self._current_index)
 
     def action_prev(self) -> None:
         """Go to previous iteration."""
@@ -435,16 +419,18 @@ class IterationExplorerDialog(ModalScreen[str]):
             self._update_display()
 
     def action_close(self) -> None:
-        """Close without changing."""
-        self.dismiss("cancel")
+        """Close and revert to initial position."""
+        self.dismiss(f"cancel:{self._initial_index}")
+
+    def action_select(self) -> None:
+        """Select current iteration."""
+        self.dismiss(f"select:{self._current_index}")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle button presses."""
         if event.button.id == "close-btn":
-            self.dismiss("cancel")
+            self.dismiss(f"cancel:{self._initial_index}")
         elif event.button.id == "select-btn":
-            # Return the selected index
             self.dismiss(f"select:{self._current_index}")
         elif event.button.id == "rollback-btn":
-            # Return rollback command with index
             self.dismiss(f"rollback:{self._current_index}")

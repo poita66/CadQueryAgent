@@ -286,22 +286,31 @@ class CadQueryAgentApp(App):
             return
         self.run_worker(self._show_iteration_explorer(), exclusive=True)
 
+    def _on_iteration_navigate(self, index: int) -> None:
+        """Called when user navigates in the iteration explorer."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            self.project.set_viewed_index(index)
+            main_screen._refresh_viewed_iteration()
+
     async def _show_iteration_explorer(self) -> None:
         """Show the iteration explorer dialog and handle result."""
-        result = await self.push_screen_wait(IterationExplorerDialog(self.project))
-
-        if result == "cancel":
-            return
+        result = await self.push_screen_wait(
+            IterationExplorerDialog(self.project, on_navigate=self._on_iteration_navigate)
+        )
 
         main_screen = self._get_main_screen()
         if not main_screen:
             return
 
-        if result.startswith("select:"):
-            # View the selected iteration
+        if result.startswith("cancel:"):
+            # Revert to initial position
             index = int(result.split(":")[1])
             self.project.set_viewed_index(index)
             main_screen._refresh_viewed_iteration()
+        elif result.startswith("select:"):
+            # Keep the selected iteration (already shown via on_navigate)
+            pass
         elif result.startswith("rollback:"):
             # Rollback to the selected iteration
             index = int(result.split(":")[1])
