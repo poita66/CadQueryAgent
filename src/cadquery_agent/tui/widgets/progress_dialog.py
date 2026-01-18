@@ -291,6 +291,8 @@ class ProgressDialog(ModalScreen[bool]):
 class IterationExplorer(Widget):
     """Overlay widget for exploring iterations while viewing code/screenshots."""
 
+    can_focus = True
+
     DEFAULT_CSS = """
     IterationExplorer {
         dock: bottom;
