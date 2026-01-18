@@ -13,14 +13,15 @@ class TimeoutDialog(ModalScreen[str]):
 
     DEFAULT_CSS = """
     TimeoutDialog {
-        align: center middle;
-        background: rgba(0, 0, 0, 0.6);
+        align: right bottom;
+        background: transparent;
+        padding: 1 2;
     }
 
     TimeoutDialog > Vertical {
-        width: 60;
+        width: 50;
         height: auto;
-        max-height: 20;
+        max-height: 14;
         background: $surface;
         border: tall $warning;
         padding: 1 2;
@@ -70,12 +71,11 @@ class TimeoutDialog(ModalScreen[str]):
         with Vertical():
             yield Label("⏱ Execution Timeout", id="title")
             yield Label(
-                f"CadQuery has been running for {self._elapsed_seconds:.0f}s.\n"
-                "Complex models may take longer to generate.",
+                f"Running for {self._elapsed_seconds:.0f}s",
                 id="message",
             )
             with Horizontal():
-                yield Button("Continue Waiting", id="continue", variant="primary")
+                yield Button("Continue", id="continue", variant="primary")
                 yield Button("Cancel", id="cancel", variant="error")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -95,14 +95,15 @@ class EvaluationRetryDialog(ModalScreen[str]):
 
     DEFAULT_CSS = """
     EvaluationRetryDialog {
-        align: center middle;
-        background: rgba(0, 0, 0, 0.6);
+        align: right bottom;
+        background: transparent;
+        padding: 1 2;
     }
 
     EvaluationRetryDialog > Vertical {
-        width: 65;
+        width: 55;
         height: auto;
-        max-height: 24;
+        max-height: 18;
         background: $surface;
         border: tall $warning;
         padding: 1 2;
@@ -117,7 +118,6 @@ class EvaluationRetryDialog(ModalScreen[str]):
     }
 
     EvaluationRetryDialog #message {
-        text-align: center;
         width: 100%;
         margin-bottom: 1;
     }
@@ -151,16 +151,15 @@ class EvaluationRetryDialog(ModalScreen[str]):
         self._issues = issues
 
     def compose(self) -> ComposeResult:
-        issues_text = "\n".join(f"• {issue}" for issue in self._issues[:3])
+        issues_text = "\n".join(f"• {issue[:40]}..." if len(issue) > 40 else f"• {issue}"
+                                for issue in self._issues[:3])
         if len(self._issues) > 3:
-            issues_text += f"\n  ...and {len(self._issues) - 3} more"
+            issues_text += f"\n  ...+{len(self._issues) - 3} more"
 
         with Vertical():
             yield Label("⚠ Evaluation Fix Failed", id="title")
             yield Label(
-                f"After {self._attempts} attempts, issues remain:\n\n"
-                f"{issues_text}\n\n"
-                "Would you like to continue trying?",
+                f"After {self._attempts} attempts:\n{issues_text}\n\nContinue?",
                 id="message",
             )
             with Horizontal():
@@ -184,14 +183,15 @@ class ProgressDialog(ModalScreen[bool]):
 
     DEFAULT_CSS = """
     ProgressDialog {
-        align: center middle;
-        background: rgba(0, 0, 0, 0.6);
+        align: right bottom;
+        background: transparent;
+        padding: 1 2;
     }
 
     ProgressDialog > Vertical {
-        width: 60;
+        width: 45;
         height: auto;
-        max-height: 20;
+        max-height: 12;
         background: $surface;
         border: tall $primary;
         padding: 1 2;
@@ -201,7 +201,6 @@ class ProgressDialog(ModalScreen[bool]):
         text-align: center;
         text-style: bold;
         width: 100%;
-        margin-bottom: 1;
     }
 
     ProgressDialog #status {
@@ -217,7 +216,6 @@ class ProgressDialog(ModalScreen[bool]):
 
     ProgressDialog #cancel-button {
         width: 100%;
-        margin-top: 1;
     }
     """
 
