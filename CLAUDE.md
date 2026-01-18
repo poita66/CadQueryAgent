@@ -36,6 +36,8 @@ CadQuery Agent is a TUI application that uses LLMs to iteratively generate CadQu
 
 ### Key Components
 
+All source code is in `src/cadquery_agent/`.
+
 **`app.py`** - Main Textual app, orchestrates the iteration loop:
 - `_handle_modification()` - Entry point for user requests
 - `_generate_initial()` / `_generate_iteration()` - LLM code generation
@@ -51,7 +53,8 @@ CadQuery Agent is a TUI application that uses LLMs to iteratively generate CadQu
 - Runs in subprocess with timeout and memory limits
 - AST validation blocks dangerous imports/builtins
 - Only allows: cadquery, math, numpy
-- Code must assign to `result` variable
+- Code must assign to `result` variable (Workplane or Assembly)
+- Timeout handling allows user to continue waiting or cancel
 
 **`renderer/pyvista.py`** - Multi-view screenshot rendering:
 - Uses OCC direct tessellation (not STL) for clean edges
@@ -68,11 +71,17 @@ CadQuery Agent is a TUI application that uses LLMs to iteratively generate CadQu
 - `build_iteration_prompt()` - Stateless context assembly
 - `EVALUATION_SYSTEM_PROMPT` - Design review prompts
 
+**`storage/`** - Project and history persistence:
+- `project.py` - Save/load projects as JSON with screenshots
+- `history.py` - Command history for the input prompt
+
 ### TUI Structure
 
 - `tui/screens/main.py` - Main screen with code panel, screenshots, input
-- `tui/widgets/` - CodePanel, ScreenshotPanel, InputPrompt, ProgressDialog, StatusBar
+- `tui/screens/project_list.py` - Project browser for loading saved projects
+- `tui/widgets/` - CodePanel, ScreenshotGrid, InputPrompt, ProgressDialog, TimeoutDialog
 - Uses Textual's async workers for background LLM/render operations
+- Command palette (Ctrl+P) provides searchable access to all commands
 
 ### Configuration
 
