@@ -48,6 +48,10 @@ class InputPrompt(Static):
         border-top: solid $primary;
     }
 
+    InputPrompt:focus-within {
+        border-top: solid $accent;
+    }
+
     InputPrompt > .prompt-label {
         color: $text-muted;
         padding-bottom: 1;
@@ -59,6 +63,11 @@ class InputPrompt(Static):
 
     InputPrompt > .input-row > Input {
         width: 1fr;
+        border: solid $primary;
+    }
+
+    InputPrompt > .input-row > Input:focus {
+        border: solid $accent;
     }
 
     InputPrompt > .input-row > Button {

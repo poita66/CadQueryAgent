@@ -78,21 +78,22 @@ class HelpScreen(Screen):
 - /export   - Export current model (step, stl, py)
 - /quit     - Exit the application
 
-## Keyboard Shortcuts
-- F5        - Re-render current code
-- Ctrl+V    - Evaluate design
-- Ctrl+R    - Regenerate current design
-- Ctrl+E    - Toggle code editing mode
-- Ctrl+O    - Open code in external editor
-- Ctrl+S    - Save project
-- Ctrl+X    - Export model
-- Ctrl+N    - New project
-- Ctrl+B    - Rollback to viewed iteration
-- Ctrl+Q    - Quit
-- Escape    - Cancel evaluation
-- F1        - Show this help
-- ◀ / ▶     - Navigate iteration history
-- ▲ / ▼     - Browse command history (in prompt)
+## Keyboard Shortcuts (work globally)
+- F5           - Re-render current code
+- Ctrl+V       - Evaluate design
+- Ctrl+R       - Regenerate current design
+- Ctrl+E       - Toggle code editing mode
+- Ctrl+O       - Open code in external editor
+- Ctrl+S       - Save project
+- Ctrl+X       - Export model
+- Ctrl+N       - New project
+- Ctrl+B       - Rollback to viewed iteration
+- Ctrl+Q       - Quit
+- Escape       - Cancel evaluation
+- F1           - Show this help
+- Alt+◀ / Alt+▶  - Navigate iteration history (always works)
+- ◀ / ▶          - Navigate history (when not typing)
+- ▲ / ▼        - Browse command history (in prompt)
 
 ## Evaluation
 After generating code, the design is automatically evaluated

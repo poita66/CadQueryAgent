@@ -1,6 +1,7 @@
 """Main TUI screen for the CadQuery Agent."""
 
 from textual.app import ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Footer, Header
@@ -42,21 +43,25 @@ class MainScreen(Screen):
     }
     """
 
+    # Use priority=True for shortcuts that must work globally (even when input is focused)
     BINDINGS = [
-        ("f5", "rerender", "Re-render"),
-        ("ctrl+r", "regenerate", "Regenerate"),
-        ("ctrl+e", "toggle_edit", "Edit Code"),
-        ("ctrl+o", "open_in_editor", "Open Editor"),
-        ("ctrl+s", "save", "Save"),
-        ("ctrl+x", "export", "Export"),
-        ("ctrl+n", "new_project", "New"),
-        ("ctrl+q", "quit", "Quit"),
-        ("ctrl+b", "rollback", "Rollback"),
-        ("ctrl+v", "evaluate", "Evaluate"),
-        ("escape", "cancel_eval", "Cancel"),
-        ("left", "prev_iteration", "Prev"),
-        ("right", "next_iteration", "Next"),
-        ("f1", "help", "Help"),
+        Binding("f5", "rerender", "Re-render", priority=True),
+        Binding("ctrl+r", "regenerate", "Regenerate", priority=True),
+        Binding("ctrl+e", "toggle_edit", "Edit Code", priority=True),
+        Binding("ctrl+o", "open_in_editor", "Open Editor", priority=True),
+        Binding("ctrl+s", "save", "Save", priority=True),
+        Binding("ctrl+x", "export", "Export", priority=True),
+        Binding("ctrl+n", "new_project", "New", priority=True),
+        Binding("ctrl+q", "quit", "Quit", priority=True),
+        Binding("ctrl+b", "rollback", "Rollback", priority=True),
+        Binding("ctrl+v", "evaluate", "Evaluate", priority=True),
+        Binding("escape", "cancel_eval", "Cancel", priority=True),
+        Binding("f1", "help", "Help", priority=True),
+        # Iteration navigation - Alt+arrows always work, plain arrows only when not in input
+        Binding("alt+left", "prev_iteration", "Prev", priority=True, show=False),
+        Binding("alt+right", "next_iteration", "Next", priority=True, show=False),
+        Binding("left", "prev_iteration", "◀ Prev", priority=False),
+        Binding("right", "next_iteration", "Next ▶", priority=False),
     ]
 
     def __init__(
