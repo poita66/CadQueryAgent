@@ -9,6 +9,12 @@ from textual.widgets import Button, Input, Static
 from cadquery_agent.storage.history import get_history
 
 
+class SendButton(Button):
+    """Send button that is not focusable (Enter key submits instead)."""
+
+    can_focus = False
+
+
 class HistoryInput(Input):
     """Input widget with command history support."""
 
@@ -113,7 +119,7 @@ class InputPrompt(Static):
                 placeholder=self.placeholder,
                 id="prompt-input",
             )
-            yield Button("Send", variant="primary", id="send-button")
+            yield SendButton("Send", variant="primary", id="send-button")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         """Handle input submission."""
@@ -137,7 +143,7 @@ class InputPrompt(Static):
         """Update widget state when disabled changes."""
         try:
             self.query_one("#prompt-input", HistoryInput).disabled = disabled
-            self.query_one("#send-button", Button).disabled = disabled
+            self.query_one("#send-button", SendButton).disabled = disabled
         except Exception:
             pass
 
