@@ -19,9 +19,59 @@ uv run ruff format src/
 uv run mypy src/
 
 # Run tests
-uv run pytest
+uv run pytest                                        # all tests
+uv run pytest tests/test_prompts.py -v               # unit tests only
+uv run pytest tests/test_code_generation.py -v       # LLM integration tests
 uv run pytest tests/test_specific.py -k "test_name"  # single test
 ```
+
+## Testing
+
+Tests are in `tests/` and use pytest with pytest-asyncio.
+
+### Test Categories
+
+**Unit tests (no LLM required):**
+- `test_prompts.py` - Prompt building and response parsing (29 tests)
+- `test_executor.py` - CadQuery code execution and validation (16 tests)
+
+**Integration tests (require LLM API key):**
+- `test_evaluation_integration.py` - Evaluation with rendered images (5 tests)
+- `test_code_generation.py` - Code generation from prompts (17 tests)
+
+### Running Integration Tests
+
+Integration tests require `OPENAI_API_KEY` set. They use devstral-small via Mistral API by default:
+
+```bash
+export OPENAI_API_KEY=your_key_here
+uv run pytest tests/test_code_generation.py -v
+```
+
+### Stochastic Test Handling
+
+LLM responses are non-deterministic. Tests that may fail intermittently use the `@llm_stochastic` decorator:
+
+```python
+from .conftest import llm_stochastic
+
+@llm_stochastic(runs=3, min_success_rate=0.66)
+async def test_complex_generation(self, llm_client):
+    # Runs 3 times, passes if 2/3 succeed
+    ...
+```
+
+This decorator:
+- Runs the test `n` times (default: 3)
+- Passes if at least `min_success_rate` of runs succeed (default: 66%)
+- Reports all failure details if threshold not met
+
+### Test Fixtures
+
+Shared fixtures in `tests/conftest.py`:
+- `llm_client` - Configured LLM client for devstral-small
+- `project_screenshots_dir` - Path to test project screenshots
+- `load_screenshots(dir, iteration)` - Load screenshots for testing
 
 ## Architecture
 
