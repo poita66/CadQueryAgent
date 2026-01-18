@@ -199,8 +199,18 @@ class CadQueryAgentApp(App):
     }
     """
 
+    # App-level bindings always show in footer regardless of focus
     BINDINGS = [
-        Binding("ctrl+q", "quit", "Quit", show=True),
+        Binding("f1", "help", "Help"),
+        Binding("f5", "rerender", "Re-render"),
+        Binding("ctrl+e", "toggle_edit", "Edit"),
+        Binding("ctrl+s", "save", "Save"),
+        Binding("ctrl+v", "evaluate", "Eval"),
+        Binding("ctrl+n", "new_project", "New"),
+        Binding("ctrl+q", "quit", "Quit"),
+        Binding("escape", "cancel", "Cancel"),
+        Binding("alt+left", "prev_iteration", "◀", show=False),
+        Binding("alt+right", "next_iteration", "▶", show=False),
     ]
 
     SCREENS = {
@@ -251,6 +261,55 @@ class CadQueryAgentApp(App):
     def on_mount(self) -> None:
         """Set up the application on mount."""
         self.push_screen(MainScreen(project=self.project))
+
+    # App-level actions that delegate to MainScreen
+    def action_help(self) -> None:
+        """Show help screen."""
+        self.push_screen("help")
+
+    def action_rerender(self) -> None:
+        """Re-render current code."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_rerender()
+
+    def action_toggle_edit(self) -> None:
+        """Toggle code edit mode."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_toggle_edit()
+
+    def action_save(self) -> None:
+        """Save current project."""
+        self._save_project()
+
+    def action_evaluate(self) -> None:
+        """Run design evaluation."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_evaluate()
+
+    def action_new_project(self) -> None:
+        """Start a new project."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_new_project()
+
+    def action_cancel(self) -> None:
+        """Cancel current operation."""
+        self._cancel_task()
+
+    def action_prev_iteration(self) -> None:
+        """Navigate to previous iteration."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_prev_iteration()
+
+    def action_next_iteration(self) -> None:
+        """Navigate to next iteration."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_next_iteration()
 
     def on_input_prompt_submitted(self, event: InputPrompt.Submitted) -> None:
         """Handle user input submission."""

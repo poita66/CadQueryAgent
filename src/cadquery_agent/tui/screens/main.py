@@ -43,25 +43,15 @@ class MainScreen(Screen):
     }
     """
 
-    # Use priority=True for shortcuts that must work globally (even when input is focused)
+    # Screen-specific bindings (main shortcuts are at App level for consistent footer display)
     BINDINGS = [
-        Binding("f5", "rerender", "Re-render", priority=True),
-        Binding("ctrl+r", "regenerate", "Regenerate", priority=True),
-        Binding("ctrl+e", "toggle_edit", "Edit Code", priority=True),
-        Binding("ctrl+o", "open_in_editor", "Open Editor", priority=True),
-        Binding("ctrl+s", "save", "Save", priority=True),
-        Binding("ctrl+x", "export", "Export", priority=True),
-        Binding("ctrl+n", "new_project", "New", priority=True),
-        Binding("ctrl+q", "quit", "Quit", priority=True),
-        Binding("ctrl+b", "rollback", "Rollback", priority=True),
-        Binding("ctrl+v", "evaluate", "Evaluate", priority=True),
-        Binding("escape", "cancel_eval", "Cancel", priority=True),
-        Binding("f1", "help", "Help", priority=True),
-        # Iteration navigation - Alt+arrows always work, plain arrows only when not in input
-        Binding("alt+left", "prev_iteration", "Prev", priority=True, show=False),
-        Binding("alt+right", "next_iteration", "Next", priority=True, show=False),
-        Binding("left", "prev_iteration", "◀ Prev", priority=False),
-        Binding("right", "next_iteration", "Next ▶", priority=False),
+        Binding("ctrl+r", "regenerate", "Regen"),
+        Binding("ctrl+o", "open_in_editor", "Editor"),
+        Binding("ctrl+x", "export", "Export"),
+        Binding("ctrl+b", "rollback", "Rollback"),
+        # Plain arrow keys for iteration (only work when not in input field)
+        Binding("left", "prev_iteration", show=False),
+        Binding("right", "next_iteration", show=False),
     ]
 
     def __init__(
