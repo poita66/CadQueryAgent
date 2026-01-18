@@ -1,7 +1,6 @@
 """Main TUI screen for the CadQuery Agent."""
 
 from textual.app import ComposeResult
-from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Footer, Header
@@ -43,16 +42,7 @@ class MainScreen(Screen):
     }
     """
 
-    # Screen-specific bindings (main shortcuts are at App level for consistent footer display)
-    BINDINGS = [
-        Binding("ctrl+r", "regenerate", "Regen"),
-        Binding("ctrl+o", "open_in_editor", "Editor"),
-        Binding("ctrl+x", "export", "Export"),
-        Binding("ctrl+b", "rollback", "Rollback"),
-        # Plain arrow keys for iteration (only work when not in input field)
-        Binding("left", "prev_iteration", show=False),
-        Binding("right", "next_iteration", show=False),
-    ]
+    # All bindings are at App level for consistent footer display
 
     def __init__(
         self,

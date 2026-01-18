@@ -202,15 +202,20 @@ class CadQueryAgentApp(App):
     # App-level bindings always show in footer regardless of focus
     BINDINGS = [
         Binding("f1", "help", "Help"),
-        Binding("f5", "rerender", "Re-render"),
+        Binding("f5", "rerender", "Render"),
         Binding("ctrl+e", "toggle_edit", "Edit"),
+        Binding("ctrl+r", "regenerate", "Regen"),
         Binding("ctrl+s", "save", "Save"),
         Binding("ctrl+v", "evaluate", "Eval"),
+        Binding("ctrl+x", "export", "Export"),
+        Binding("ctrl+b", "rollback", "Rollback"),
         Binding("ctrl+n", "new_project", "New"),
+        Binding("ctrl+o", "open_in_editor", "ExtEdit"),
         Binding("ctrl+q", "quit", "Quit"),
         Binding("escape", "cancel", "Cancel"),
         Binding("alt+left", "prev_iteration", "◀", show=False),
         Binding("alt+right", "next_iteration", "▶", show=False),
+        Binding("tab", "cycle_focus", "Tab: Switch", show=False),
     ]
 
     SCREENS = {
@@ -310,6 +315,59 @@ class CadQueryAgentApp(App):
         main_screen = self._get_main_screen()
         if main_screen:
             main_screen.action_next_iteration()
+
+    def action_regenerate(self) -> None:
+        """Regenerate current design."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_regenerate()
+
+    def action_export(self) -> None:
+        """Export model."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_export()
+
+    def action_rollback(self) -> None:
+        """Rollback to viewed iteration."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_rollback()
+
+    def action_open_in_editor(self) -> None:
+        """Open code in external editor."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_open_in_editor()
+
+    def action_cycle_focus(self) -> None:
+        """Cycle focus between input prompt and code editor."""
+        main_screen = self._get_main_screen()
+        if not main_screen:
+            return
+
+        # Get the focusable widgets
+        try:
+            from cadquery_agent.tui.widgets import CodePanel
+            from cadquery_agent.tui.widgets.code_editor import CodeEditor
+            from cadquery_agent.tui.widgets.input_prompt import HistoryInput
+
+            input_widget = main_screen.query_one("#prompt-input", HistoryInput)
+            code_panel = main_screen.query_one("#code-panel", CodePanel)
+
+            # Check if we're in edit mode (CodeEditor exists)
+            try:
+                code_editor = code_panel.query_one("#code-editor", CodeEditor)
+                # We have both input and editor - cycle between them
+                if input_widget.has_focus:
+                    code_editor.focus()
+                else:
+                    input_widget.focus()
+            except Exception:
+                # Not in edit mode - just focus input
+                input_widget.focus()
+        except Exception:
+            pass
 
     def on_input_prompt_submitted(self, event: InputPrompt.Submitted) -> None:
         """Handle user input submission."""
