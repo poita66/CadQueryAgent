@@ -61,6 +61,49 @@ result.add(base, name="base")
 result.add(pin, name="pin", loc=cq.Location((0, 0, 7.5)))
 ```
 
+## Selector Syntax Reference
+
+### Face selectors
+- `>Z` / `<Z` - Face with highest/lowest Z center (top/bottom)
+- `>X` / `<X` - Face with highest/lowest X center (right/left)
+- `>Y` / `<Y` - Face with highest/lowest Y center (front/back)
+- `+Z` / `-Z` - Face with normal pointing in +Z/-Z direction
+- `|Z` - Faces parallel to the Z axis
+- `#Z` - Faces perpendicular to the Z axis (same as parallel to XY)
+
+### Edge selectors
+- `|Z` - Edges parallel to Z axis (vertical edges on a box)
+- `>Z` / `<Z` - Edges at highest/lowest Z position
+- `>X` / `<X` - Edges at highest/lowest X position
+- `#Z` - Edges perpendicular to Z axis (horizontal edges)
+
+### Combining selectors
+- `faces(">Z").edges("|X")` - Edges on top face parallel to X
+- `edges("|Z and >X")` - Vertical edges on right side
+- `edges("|Z").fillet(1)` - Fillet only vertical edges
+
+## Common Pitfalls & Solutions
+
+1. **Fillet/chamfer too large**: Radius must be < half the smallest edge length
+   - WRONG: `box(10,10,10).fillet(6)` - radius 6 > half of 10
+   - RIGHT: `box(10,10,10).fillet(2)` - radius 2 is safe
+
+2. **Empty selection**: Selectors return no geometry
+   - Debug by using simpler selectors first
+   - Use `.edges()` with no args to see all edges
+
+3. **Boolean fails**: Shapes don't intersect or are invalid
+   - Ensure shapes actually overlap for cut/intersect
+   - Use `.clean()` after complex boolean operations
+
+4. **Workplane context lost**: Operation returns wrong type
+   - Use `.workplane()` to re-establish context after face selection
+   - Chain operations properly: `.faces(">Z").workplane().hole(5)`
+
+5. **Sketch not closed**: Extrude fails on open wire
+   - Ensure sketch profile is fully closed
+   - Use `.close()` if drawing with lines/arcs
+
 ## Output Format
 Return ONLY valid Python code. Do not include markdown code fences."""
 
@@ -102,7 +145,87 @@ The images show the current state of the model from multiple angles:
 ## Requested Modification
 {modification_request}
 
-Generate the updated CadQuery code incorporating the requested changes. Assign the final result to `result`."""
+Generate the updated CadQuery code incorporating the requested changes.
+Assign the final result to `result`."""
+
+
+def _get_error_hints(error_message: str) -> str:
+    """Generate specific hints based on the error message."""
+    error_lower = error_message.lower()
+    hints = []
+
+    # Fillet/chamfer errors
+    if "fillet" in error_lower or "chamfer" in error_lower:
+        if "radius" in error_lower or "too large" in error_lower or "impossible" in error_lower:
+            hints.append(
+                "FILLET/CHAMFER TOO LARGE: The radius exceeds what the geometry allows. "
+                "Try a smaller radius (typically < 1/4 of the smallest dimension). "
+                "Consider which edges you're selecting - some may be shorter than others."
+            )
+        else:
+            hints.append(
+                "FILLET/CHAMFER ISSUE: Check that selected edges exist and radius is appropriate. "
+                "Try selecting fewer edges with a more specific selector."
+            )
+
+    # Selector errors (no objects found)
+    no_objects = "object" in error_lower or "found" in error_lower or "wire" in error_lower
+    if "no" in error_lower and no_objects:
+        hints.append(
+            "EMPTY SELECTION: The selector didn't match any geometry. "
+            "Verify the selector syntax and that the geometry exists at that position. "
+            "Try a simpler selector first (e.g., just '>Z' instead of '>Z and |X')."
+        )
+
+    # Boolean operation errors
+    bool_ops = "boolean" in error_lower or "cut" in error_lower
+    bool_ops = bool_ops or "fuse" in error_lower or "intersect" in error_lower
+    if bool_ops:
+        hints.append(
+            "BOOLEAN OPERATION FAILED: The shapes may not intersect properly "
+            "or one may be invalid. Ensure cutting tool extends through the "
+            "entire target. Try adding .clean() after the operation."
+        )
+
+    # Workplane/type errors
+    if "workplane" in error_lower or "has no attribute" in error_lower:
+        hints.append(
+            "WORKPLANE CONTEXT: You may have lost the workplane context. "
+            "After .faces() selection, use .workplane() before operations like .hole(). "
+            "Check the return type of each chained operation."
+        )
+
+    # Extrusion errors
+    if "extrude" in error_lower or "wire" in error_lower:
+        hints.append(
+            "EXTRUSION ISSUE: The sketch may not be closed or valid. "
+            "Ensure profile is a closed shape. Use .close() after drawing with lines/arcs. "
+            "Check that the extrusion direction doesn't create self-intersecting geometry."
+        )
+
+    # Loft/sweep errors
+    if "loft" in error_lower or "sweep" in error_lower:
+        hints.append(
+            "LOFT/SWEEP ISSUE: Profiles may be incompatible or path is invalid. "
+            "Ensure profiles have same number of vertices or use ruled=True. "
+            "Check that the path doesn't cause self-intersection."
+        )
+
+    # General geometry errors
+    if "occ" in error_lower or "brep" in error_lower or "standard_" in error_lower:
+        hints.append(
+            "GEOMETRY KERNEL ERROR: The OpenCASCADE kernel rejected the operation. "
+            "This often means invalid geometry. Try simpler shapes, smaller fillets, "
+            "or breaking complex operations into steps with .clean() between them."
+        )
+
+    if not hints:
+        hints.append(
+            "Review the error carefully. Check for typos, incorrect method names, "
+            "or parameter types. Verify all dimensions are positive and reasonable."
+        )
+
+    return "\n".join(f"- {hint}" for hint in hints)
 
 
 def build_error_fix_prompt(
@@ -111,6 +234,8 @@ def build_error_fix_prompt(
     error_message: str,
 ) -> str:
     """Build the prompt to fix code that produced an error."""
+    error_hints = _get_error_hints(error_message)
+
     return f"""## Original Design Request
 {original_request}
 
@@ -122,7 +247,16 @@ def build_error_fix_prompt(
 ## Error Message
 {error_message}
 
-Fix the code to resolve this error. Assign the final result to `result`."""
+## Diagnosis Hints
+{error_hints}
+
+## Instructions
+Fix the code to resolve this error. Think about:
+1. What specific line or operation caused the error?
+2. What constraint or assumption was violated?
+3. What's the minimal change needed to fix it?
+
+Generate the complete corrected code. Assign the final result to `result`."""
 
 
 def extract_code_from_response(response: str) -> str:
@@ -146,7 +280,8 @@ def extract_code_from_response(response: str) -> str:
     return response.strip()
 
 
-EVALUATION_SYSTEM_PROMPT = """You are a CAD design reviewer. Your job is to evaluate whether a CadQuery model meets the specified design requirements.
+EVALUATION_SYSTEM_PROMPT = """You are a CAD design reviewer. Evaluate whether a CadQuery model
+meets the specified design requirements.
 
 You will be given:
 1. A summary of all user requirements
@@ -172,7 +307,8 @@ ISSUES (if FAIL):
 - Issue 2: What needs to be fixed
 ...
 
-Be strict but fair. Minor cosmetic differences are acceptable if the functional requirements are met."""
+Be strict but fair. Minor cosmetic differences are acceptable if the functional
+requirements are met."""
 
 
 def build_evaluation_prompt(
@@ -239,7 +375,8 @@ The design was evaluated and the following issues were identified:
 ## Current Renderings
 The images show the current state of the model.
 
-Fix the identified issues while maintaining all existing functionality that passed evaluation. Generate the corrected CadQuery code."""
+Fix the identified issues while maintaining all existing functionality that passed evaluation.
+Generate the corrected CadQuery code."""
 
 
 def parse_evaluation_response(response: str) -> dict:
