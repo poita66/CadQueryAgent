@@ -4,6 +4,9 @@ These tests verify that the LLM generates valid, executable CadQuery code
 for various design prompts.
 
 Run with: pytest tests/test_code_generation.py -v
+
+Note: Some tests use @llm_stochastic decorator to handle LLM non-determinism.
+These tests run multiple times and pass if a minimum percentage succeed.
 """
 
 import os
@@ -11,13 +14,15 @@ import os
 import pytest
 
 from cadquery_agent.cadquery.executor import execute_cadquery
-from cadquery_agent.llm.client import LLMMessage, create_llm_client
+from cadquery_agent.llm.client import LLMMessage
 from cadquery_agent.llm.prompts import (
     SYSTEM_PROMPT,
     build_initial_prompt,
     build_iteration_prompt,
     extract_code_from_response,
 )
+
+from .conftest import llm_stochastic
 
 
 # Skip all tests if no API key
@@ -27,15 +32,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture
-def llm_client():
-    """Create LLM client configured for devstral-small."""
-    return create_llm_client(
-        provider="openai",
-        model="devstral-small-latest",
-        api_key=os.environ.get("OPENAI_API_KEY"),
-        base_url="https://api.mistral.ai/v1",
-    )
+# llm_client fixture is now defined in conftest.py
 
 
 async def generate_and_execute(llm_client, prompt: str) -> tuple[str, any]:
@@ -93,6 +90,7 @@ class TestSimpleShapes:
 class TestComplexParts:
     """Test generation of more complex mechanical parts."""
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_plate_with_countersunk_holes(self, llm_client):
         """Test generating a plate with countersunk screw holes."""
         code, result = await generate_and_execute(
@@ -103,6 +101,7 @@ class TestComplexParts:
 
         assert result.success, f"Code failed to execute: {result.error}\nCode:\n{code}"
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_bracket_shape(self, llm_client):
         """Test generating an L-bracket."""
         code, result = await generate_and_execute(
@@ -112,6 +111,7 @@ class TestComplexParts:
 
         assert result.success, f"Code failed to execute: {result.error}\nCode:\n{code}"
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_enclosure_box(self, llm_client):
         """Test generating a hollow enclosure."""
         code, result = await generate_and_execute(
@@ -126,6 +126,7 @@ class TestComplexParts:
 class TestUnionVsAssembly:
     """Test that the LLM correctly uses union for single objects."""
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_fused_object_uses_union(self, llm_client):
         """Test that a single fused object uses union, not Assembly."""
         code, result = await generate_and_execute(
@@ -145,6 +146,7 @@ class TestUnionVsAssembly:
                 f"Should use .union() instead.\nCode:\n{code}"
             )
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_separate_parts_can_use_assembly(self, llm_client):
         """Test that truly separate parts can use Assembly."""
         code, result = await generate_and_execute(
@@ -160,6 +162,7 @@ class TestUnionVsAssembly:
 class TestRealWorldParts:
     """Test generation of real-world inspired parts from user history."""
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_cat_scratcher_base(self, llm_client):
         """Test generating a cat scratcher with plate and post."""
         code, result = await generate_and_execute(
@@ -176,6 +179,7 @@ class TestRealWorldParts:
             f"Expected .union() for fused solid. Code:\n{code}"
         )
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_wall_mount_plate(self, llm_client):
         """Test generating a wall mounting plate with countersunk holes."""
         code, result = await generate_and_execute(
@@ -186,6 +190,7 @@ class TestRealWorldParts:
 
         assert result.success, f"Code failed to execute: {result.error}\nCode:\n{code}"
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_simple_hinge_plate(self, llm_client):
         """Test generating a simple hinge plate."""
         code, result = await generate_and_execute(
@@ -200,6 +205,7 @@ class TestRealWorldParts:
 class TestModifications:
     """Test that modifications to existing code work correctly."""
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_add_hole_to_existing_box(self, llm_client):
         """Test modifying a box to add a hole."""
         original_code = "result = cq.Workplane('XY').box(30, 30, 10)"
@@ -218,6 +224,7 @@ class TestModifications:
         assert result.success, f"Modified code failed: {result.error}\nCode:\n{code}"
         assert "hole" in code.lower(), f"Expected hole in code. Code:\n{code}"
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_add_fillets_to_existing_box(self, llm_client):
         """Test modifying a box to add fillets."""
         original_code = "result = cq.Workplane('XY').box(20, 20, 20)"

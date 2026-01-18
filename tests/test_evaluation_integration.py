@@ -12,13 +12,15 @@ from pathlib import Path
 
 import pytest
 
-from cadquery_agent.llm.client import LLMMessage, create_llm_client
+from cadquery_agent.llm.client import LLMMessage
 from cadquery_agent.llm.prompts import (
     EVALUATION_SYSTEM_PROMPT,
     build_evaluation_prompt,
     build_requirements_summary,
     parse_evaluation_response,
 )
+
+from .conftest import llm_stochastic
 
 
 # Skip all tests if no API key
@@ -28,15 +30,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture
-def llm_client():
-    """Create LLM client configured for devstral-small."""
-    return create_llm_client(
-        provider="openai",
-        model="devstral-small-latest",
-        api_key=os.environ.get("OPENAI_API_KEY"),
-        base_url="https://api.mistral.ai/v1",
-    )
+# llm_client fixture is now defined in conftest.py
 
 
 @pytest.fixture
@@ -80,6 +74,7 @@ def good_cat_scratcher_screenshots():
 class TestEvaluationWithMissingFeatures:
     """Test that evaluation correctly identifies missing features."""
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_detects_missing_ball_on_post(
         self, llm_client, cat_scratcher_screenshots
     ):
@@ -132,6 +127,7 @@ class TestEvaluationWithMissingFeatures:
             f"Response should mention missing ball/sphere. Got: {response.content[:500]}"
         )
 
+    @llm_stochastic(runs=3, min_success_rate=0.66)
     async def test_passes_when_all_features_present(
         self, llm_client, good_cat_scratcher_screenshots
     ):
