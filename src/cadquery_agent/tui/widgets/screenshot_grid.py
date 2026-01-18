@@ -13,6 +13,8 @@ from cadquery_agent.models import ViewType
 class ScreenshotView(Vertical):
     """Single screenshot view with label and image."""
 
+    can_focus = False
+
     DEFAULT_CSS = """
     ScreenshotView {
         height: auto;
@@ -105,6 +107,8 @@ class ScreenshotView(Vertical):
 class ScreenshotGrid(Grid):
     """2x2 grid of screenshot views."""
 
+    can_focus = False
+
     DEFAULT_CSS = """
     ScreenshotGrid {
         grid-size: 2 2;
@@ -151,9 +155,16 @@ class ScreenshotGrid(Grid):
 class ScreenshotPanel(VerticalScroll):
     """Panel containing screenshot grid with header."""
 
+    # Don't allow focus on the panel itself - it's just for display
+    can_focus = False
+
     DEFAULT_CSS = """
     ScreenshotPanel {
         border: solid $primary;
+    }
+
+    ScreenshotPanel:focus-within {
+        border: solid $accent;
     }
 
     ScreenshotPanel > .screenshot-header {
@@ -162,6 +173,10 @@ class ScreenshotPanel(VerticalScroll):
         text-style: bold;
         padding: 0 1;
         height: 1;
+    }
+
+    ScreenshotPanel:focus-within > .screenshot-header {
+        background: $accent;
     }
     """
 

@@ -41,6 +41,9 @@ class HistoryInput(Input):
 class InputPrompt(Static):
     """Input prompt for entering modification requests."""
 
+    # Only the input field inside should be focusable, not the container
+    can_focus = False
+
     DEFAULT_CSS = """
     InputPrompt {
         height: auto;
@@ -145,6 +148,8 @@ class InputPrompt(Static):
 
 class StatusBar(Static):
     """Status bar showing current state and iteration count."""
+
+    can_focus = False
 
     DEFAULT_CSS = """
     StatusBar {

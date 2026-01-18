@@ -8,6 +8,8 @@ from textual.widgets import Static, TextArea
 class CodeDisplay(Static):
     """Read-only code display with syntax highlighting."""
 
+    can_focus = False
+
     DEFAULT_CSS = """
     CodeDisplay {
         background: $surface;
@@ -80,6 +82,8 @@ class CodeEditor(TextArea):
 class ErrorDisplay(Static):
     """Display for CadQuery execution errors."""
 
+    can_focus = False
+
     DEFAULT_CSS = """
     ErrorDisplay {
         background: $error-darken-2;
@@ -108,9 +112,16 @@ class ErrorDisplay(Static):
 class CodePanel(VerticalScroll):
     """Panel containing code display with header and error display."""
 
+    # Don't allow focus on the panel itself - only the editor inside should be focusable
+    can_focus = False
+
     DEFAULT_CSS = """
     CodePanel {
         border: solid $primary;
+    }
+
+    CodePanel:focus-within {
+        border: solid $accent;
     }
 
     CodePanel > .code-header {
@@ -119,6 +130,10 @@ class CodePanel(VerticalScroll):
         text-style: bold;
         padding: 0 1;
         height: 1;
+    }
+
+    CodePanel:focus-within > .code-header {
+        background: $accent;
     }
 
     CodePanel.editing > .code-header {
