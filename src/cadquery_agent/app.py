@@ -309,7 +309,7 @@ class CadQueryAgentApp(App):
         """Called when user navigates in the iteration explorer."""
         main_screen = self._get_main_screen()
         if main_screen:
-            self.project.set_viewed_index(index)
+            self.project.view_iteration(index)
             main_screen._refresh_viewed_iteration()
 
     def on_iteration_explorer_closed(self, event: IterationExplorer.Closed) -> None:
@@ -323,7 +323,7 @@ class CadQueryAgentApp(App):
         if result.startswith("cancel:"):
             # Revert to initial position
             index = int(result.split(":")[1])
-            self.project.set_viewed_index(index)
+            self.project.view_iteration(index)
             main_screen._refresh_viewed_iteration()
         elif result.startswith("select:"):
             # Keep the selected iteration (already shown via on_navigate)
@@ -331,7 +331,7 @@ class CadQueryAgentApp(App):
         elif result.startswith("rollback:"):
             # Rollback to the selected iteration
             index = int(result.split(":")[1])
-            self.project.set_viewed_index(index)
+            self.project.view_iteration(index)
             self.project.rollback_to_viewed()
             main_screen._refresh_viewed_iteration()
             self.notify(f"Rolled back to iteration {index + 1}")
