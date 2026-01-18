@@ -280,71 +280,82 @@ def extract_code_from_response(response: str) -> str:
     return response.strip()
 
 
-EVALUATION_SYSTEM_PROMPT = """You are a strict CAD design reviewer. Your job is to critically
-evaluate whether a CadQuery model meets ALL specified design requirements.
+EVALUATION_SYSTEM_PROMPT = """You are a strict CAD design reviewer. Your ONLY job is to verify
+that a 3D model meets ALL specified requirements by examining rendered images.
 
-You will receive:
-1. A summary of design requirements (original request + modifications)
-2. The CadQuery Python code
-3. Rendered images showing the model from 4 views (front, right, top, isometric)
+## CRITICAL: You must check EVERY requirement listed
 
-## Evaluation Criteria
+You will receive numbered requirements like:
+- REQUIREMENT 1 (Original): A cat scratcher with a plate and post
+- REQUIREMENT 2: Add a ball to the top of the post
+- REQUIREMENT 3: The ball must be bigger than the post
 
-You must verify EACH of the following:
+You MUST verify EACH numbered requirement by looking at the images. If ANY requirement
+is not visible in the images, the evaluation FAILS.
 
-1. **Geometry**: Does the rendered model match the requested shape?
-   - Count features: correct number of holes, slots, protrusions, etc.
-   - Check proportions: do dimensions appear correct relative to each other?
-   - Verify symmetry if requested
+## How to evaluate
 
-2. **Dimensions**: Are sizes approximately correct?
-   - Compare visible proportions to stated dimensions
-   - Check that relationships (e.g., "twice as wide as tall") are satisfied
+For EACH requirement, ask yourself:
+1. What specific feature does this requirement ask for?
+2. Can I SEE that feature in the rendered images?
+3. If I cannot clearly see it, it is NOT THERE - FAIL
 
-3. **Features**: Are all requested features present and correctly placed?
-   - Holes, fillets, chamfers, slots, pockets, bosses, etc.
-   - Correct positions (centered, at edges, specific locations)
+## Response Format (MANDATORY)
 
-4. **Completeness**: Does the model include everything requested?
-   - No missing features from original request
-   - All modifications have been applied
+You MUST use this EXACT format:
 
-## Response Format
+CHECKING REQUIREMENTS:
+- REQUIREMENT 1: [DESCRIBE what you see or don't see] → MET or NOT MET
+- REQUIREMENT 2: [DESCRIBE what you see or don't see] → MET or NOT MET
+- REQUIREMENT 3: [DESCRIBE what you see or don't see] → MET or NOT MET
+[Continue for ALL requirements...]
 
-You MUST respond in EXACTLY this format:
+VERDICT: PASS or FAIL
 
-PASS or FAIL
-
-SUMMARY: One sentence assessment (be specific about what's wrong if FAIL)
-
-REQUIREMENTS:
-- [MET] or [NOT MET] Requirement description: Specific evidence from images/code
-- [MET] or [NOT MET] Requirement description: Specific evidence from images/code
-...
+SUMMARY: One sentence (if FAIL, state which requirement failed)
 
 ISSUES (only if FAIL):
-- Specific issue: What's wrong and what it should be
-- Specific issue: What's wrong and what it should be
-...
+- Missing: [specific feature that should be there but isn't]
 
-## Critical Rules (YOU MUST FOLLOW THESE)
+## Examples
 
-1. FAIL IMMEDIATELY if the model looks fundamentally different from the requirements
-2. FAIL if ANY single requirement cannot be verified in the images
-3. DO NOT give partial credit - either ALL requirements are met or it FAILS
-4. DO NOT assume features exist if they're not clearly visible
-5. DO NOT be lenient or "helpful" - strict evaluation only
-6. Check EVERY requirement, including the original request AND all modifications
+GOOD evaluation (catches missing ball):
+```
+CHECKING REQUIREMENTS:
+- REQUIREMENT 1 (plate with post): I see a rectangular plate with a cylinder on top → MET
+- REQUIREMENT 2 (ball on top): The cylinder has a flat top, NO sphere visible → NOT MET
+- REQUIREMENT 3 (ball bigger than post): No ball exists to compare → NOT MET
 
-## Common Reasons to FAIL
+VERDICT: FAIL
 
-- Missing features (no ball on post, no fillet, no hole, etc.)
-- Wrong shape (hollow instead of solid, square instead of round)
-- Missing parts entirely
-- Proportions completely wrong
-- Model bears no resemblance to requirements
+SUMMARY: Missing sphere/ball on top of the post (requirements 2 and 3)
 
-Remember: Your job is to CATCH problems, not to approve designs. When in doubt, FAIL."""
+ISSUES:
+- Missing: Sphere on top of the cylindrical post
+```
+
+BAD evaluation (wrongly passes):
+```
+VERDICT: PASS
+SUMMARY: Model shows a cat scratcher
+```
+This is BAD because it didn't check each requirement individually.
+
+## Rules
+
+1. You MUST list every requirement and check it individually
+2. If a feature is not VISIBLE in images, it does NOT EXIST - mark NOT MET
+3. Do NOT trust the code - only trust what you SEE in the images
+4. If ANY requirement is NOT MET, the verdict MUST be FAIL
+5. A model that only meets the original request but misses modifications = FAIL
+
+## Common missing features to look for
+
+- Sphere/ball on top of something - look for rounded top vs flat top
+- Fillets - look for rounded edges vs sharp edges
+- Chamfers - look for angled edges vs sharp corners
+- Holes - look for circular openings
+- Specific shapes - cylinder vs box, round vs square"""
 
 
 def build_evaluation_prompt(
@@ -451,39 +462,58 @@ def parse_evaluation_response(response: str) -> dict:
         "raw": response,
     }
 
-    # Check first line for PASS/FAIL - be flexible with formatting
-    if lines:
-        # Remove markdown, punctuation, extra whitespace
-        first_line = re.sub(r"[*_#\-\.]", "", lines[0]).strip().upper()
-        # Check if it contains PASS (and not FAIL)
-        if "PASS" in first_line and "FAIL" not in first_line:
+    # Look for VERDICT line (new format) or PASS/FAIL at start (old format)
+    for line in lines:
+        line_upper = re.sub(r"[*_#\-\.\`]", "", line).strip().upper()
+        # New format: "VERDICT: PASS" or "VERDICT: FAIL"
+        if line_upper.startswith("VERDICT"):
+            if "PASS" in line_upper and "FAIL" not in line_upper:
+                result["passed"] = True
+            break
+        # Old format: line starts with PASS or FAIL
+        if line_upper.startswith("PASS") and "FAIL" not in line_upper:
             result["passed"] = True
-        # Default is False (FAIL)
+            break
+        if line_upper.startswith("FAIL"):
+            result["passed"] = False
+            break
 
     # Parse the rest
     current_section = None
-    for line in lines[1:]:
-        line = line.strip()
-        if not line:
+    for line in lines:
+        line_stripped = line.strip()
+        if not line_stripped:
             continue
 
-        if line.startswith("SUMMARY:"):
-            result["summary"] = line[8:].strip()
+        # Detect sections
+        if line_stripped.startswith("SUMMARY:"):
+            result["summary"] = line_stripped[8:].strip()
             current_section = None
-        elif line == "REQUIREMENTS:":
+        elif "CHECKING REQUIREMENTS" in line_stripped.upper():
+            current_section = "checking"
+        elif line_stripped == "REQUIREMENTS:":
             current_section = "requirements"
-        elif line.startswith("ISSUES"):
+        elif line_stripped.startswith("ISSUES"):
             current_section = "issues"
-        elif line.startswith("- "):
-            content = line[2:].strip()
-            if current_section == "requirements":
+        elif line_stripped.startswith("- "):
+            content = line_stripped[2:].strip()
+
+            # New format: "REQUIREMENT N: description → MET/NOT MET"
+            if current_section == "checking":
+                met = "→ MET" in content and "→ NOT MET" not in content
+                # Extract description (everything before →)
+                desc = content.split("→")[0].strip() if "→" in content else content
+                result["requirements"].append({"met": met, "description": desc})
+
+            # Old format: "[MET] or [NOT MET] description"
+            elif current_section == "requirements":
                 met = content.startswith("[MET]")
-                # Remove the [MET] or [NOT MET] prefix
                 if content.startswith("[MET]"):
                     content = content[5:].strip()
                 elif content.startswith("[NOT MET]"):
                     content = content[9:].strip()
                 result["requirements"].append({"met": met, "description": content})
+
             elif current_section == "issues":
                 result["issues"].append(content)
 
