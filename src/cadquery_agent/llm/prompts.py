@@ -5,7 +5,8 @@ SYSTEM_PROMPT = """You are a CadQuery expert. Generate clean, working CadQuery P
 ## Rules
 - Always assign the final result to a variable named `result`
 - Use `cq.Workplane` as the entry point for all models
-- For multiple separate bodies, use `cq.Assembly()` to combine them
+- For a single solid object, use `.union()` to combine shapes into ONE body
+- Only use `cq.Assembly()` for truly separate parts (e.g., bolt + nut, lid + box)
 - Prefer chained method calls for readability
 - Include only the code, no explanations or markdown
 - Handle edge cases appropriately (e.g., fillet radius must be smaller than edge length)
@@ -49,16 +50,26 @@ hole = cq.Workplane("XY").cylinder(30, 5)
 result = box.cut(hole)
 ```
 
-### Assembly (multiple separate bodies)
+### Combining shapes into ONE solid (use this for single objects!)
 ```python
-# Create individual parts
-base = cq.Workplane("XY").box(50, 50, 5)
-pin = cq.Workplane("XY").cylinder(10, 3)
+# Cat scratcher: plate + post + ball = ONE fused body
+base = cq.Workplane("XY").box(40, 40, 5)
+post = cq.Workplane("XY").cylinder(100, 10).translate((0, 0, 5))
+ball = cq.Workplane("XY").sphere(12).translate((0, 0, 105))
 
-# Combine into assembly with positioning
+result = base.union(post).union(ball)
+```
+
+### Assembly (ONLY for separate parts that stay separate)
+```python
+# Use Assembly ONLY when parts are truly separate (e.g., bolt and nut)
+# Do NOT use Assembly for a single fused object!
+bolt = cq.Workplane("XY").cylinder(20, 3)
+nut = cq.Workplane("XY").box(8, 8, 3).cut(cq.Workplane("XY").cylinder(5, 3))
+
 result = cq.Assembly()
-result.add(base, name="base")
-result.add(pin, name="pin", loc=cq.Location((0, 0, 7.5)))
+result.add(bolt, name="bolt")
+result.add(nut, name="nut", loc=cq.Location((0, 0, 18)))
 ```
 
 ## Selector Syntax Reference
