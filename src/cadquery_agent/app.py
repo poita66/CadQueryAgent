@@ -7,18 +7,14 @@ import shutil
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import cast
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.command import Hit, Hits, Provider
 from textual.screen import Screen
 from textual.widgets import Footer, Header, Static
-
-if TYPE_CHECKING:
-    from cadquery_agent.app import CadQueryAgentApp
 
 from cadquery_agent.cadquery.executor import CadQueryExecutor, ExecutionResult
 from cadquery_agent.config import Settings, get_settings
@@ -45,6 +41,39 @@ from cadquery_agent.tui.widgets import (
     ProgressDialog,
     TimeoutDialog,
 )
+
+
+class AppCommands(Provider):
+    """Command palette provider for CadQuery Agent actions."""
+
+    async def search(self, query: str) -> Hits:
+        """Search for commands matching the query."""
+        app = cast("CadQueryAgentApp", self.app)
+
+        commands = [
+            ("New Project", "Start a new project", app._do_new_project),
+            ("Save Project", "Save current project", app._do_save),
+            ("Re-render", "Re-render current code", app._do_rerender),
+            ("Regenerate", "Regenerate design from scratch", app._do_regenerate),
+            ("Toggle Edit Mode", "Edit code directly", app._do_toggle_edit),
+            ("Open in Editor", "Open code in external editor", app._do_open_in_editor),
+            ("Evaluate Design", "Check design against requirements", app._do_evaluate),
+            ("Export STEP", "Export model as STEP file", lambda: app._export_model("step")),
+            ("Export STL", "Export model as STL file", lambda: app._export_model("stl")),
+            ("Export Python", "Export code as Python file", lambda: app._export_model("py")),
+            ("Rollback", "Rollback to viewed iteration", app._do_rollback),
+            ("Previous Iteration", "View previous iteration", app._do_prev_iteration),
+            ("Next Iteration", "View next iteration", app._do_next_iteration),
+            ("Load Project", "Load a saved project", app._list_projects),
+            ("Help", "Show help", app._do_help),
+            ("Quit", "Exit the application", app.exit),
+        ]
+
+        matcher = self.matcher(query)
+        for name, description, callback in commands:
+            score = matcher.match(name)
+            if score > 0:
+                yield Hit(score, matcher.highlight(name), callback, help=description)
 
 
 class HelpScreen(Screen):
@@ -78,22 +107,19 @@ class HelpScreen(Screen):
 - /export   - Export current model (step, stl, py)
 - /quit     - Exit the application
 
-## Keyboard Shortcuts (work globally)
-- F5           - Re-render current code
-- Ctrl+V       - Evaluate design
-- Ctrl+R       - Regenerate current design
-- Ctrl+E       - Toggle code editing mode
-- Ctrl+O       - Open code in external editor
-- Ctrl+S       - Save project
-- Ctrl+X       - Export model
-- Ctrl+N       - New project
-- Ctrl+B       - Rollback to viewed iteration
-- Ctrl+Q       - Quit
-- Escape       - Cancel evaluation
+## Keyboard Shortcuts
+- Ctrl+P       - Open command palette (all actions)
 - F1           - Show this help
-- Alt+◀ / Alt+▶  - Navigate iteration history (always works)
-- ◀ / ▶          - Navigate history (when not typing)
+- F5           - Re-render current code
+- Escape       - Cancel current operation
 - ▲ / ▼        - Browse command history (in prompt)
+
+## Input Editing (emacs-style)
+- Ctrl+A       - Go to start of line
+- Ctrl+E       - Go to end of line
+- Ctrl+K       - Delete to end of line
+- Ctrl+U       - Delete to start of line
+- Ctrl+W       - Delete word backwards
 
 ## Evaluation
 After generating code, the design is automatically evaluated
@@ -110,83 +136,10 @@ Press ESC or Q to return.
         yield Footer()
 
 
-class CadQueryCommands(Provider):
-    """Command provider for CadQuery Agent commands."""
-
-    async def search(self, query: str) -> Hits:
-        """Search for commands matching the query."""
-        # Keyboard shortcut commands (name, shortcut, action, description)
-        shortcut_commands = [
-            ("Re-render", "F5", "rerender", "Re-render current code without calling LLM"),
-            ("Regenerate", "Ctrl+R", "regenerate", "Regenerate current design from scratch"),
-            ("Edit Code", "Ctrl+E", "toggle_edit", "Toggle code editing mode"),
-            ("Open in Editor", "Ctrl+O", "open_in_editor", "Open code in default external editor"),
-            ("Save Project", "Ctrl+S", "save", "Save current project"),
-            ("Export Model", "Ctrl+X", "export", "Export model to STEP, STL, or Python"),
-            ("New Project", "Ctrl+N", "new_project", "Start a new design project"),
-            ("Rollback", "Ctrl+B", "rollback", "Rollback to viewed iteration"),
-            ("Evaluate Design", "Ctrl+V", "evaluate", "Evaluate design against requirements"),
-            ("Previous Iteration", "←", "prev_iteration", "Navigate to previous iteration"),
-            ("Next Iteration", "→", "next_iteration", "Navigate to next iteration"),
-            ("Help", "F1", "help", "Show help screen"),
-            ("Cancel", "Escape", "cancel_eval", "Cancel running task"),
-            ("Quit", "Ctrl+Q", "quit", "Exit the application"),
-        ]
-
-        # Slash commands (name, command, description)
-        slash_commands = [
-            ("Help", "/help", "Show help screen with all commands"),
-            ("New Project", "/new", "Start a new design project"),
-            ("Save Project", "/save", "Save current project to disk"),
-            ("Load Project", "/load", "Load a saved project by ID"),
-            ("List Projects", "/list", "Browse and load saved projects"),
-            ("Re-render", "/render", "Re-render current code"),
-            ("Open in Editor", "/editor", "Open code in default external editor"),
-            ("Evaluate", "/eval", "Evaluate design against requirements"),
-            ("Cancel", "/cancel", "Cancel running evaluation"),
-            ("Export", "/export", "Export model (step, stl, py)"),
-            ("Quit", "/quit", "Exit the application"),
-        ]
-
-        matcher = self.matcher(query)
-
-        # Yield keyboard shortcut commands
-        for name, shortcut, action, description in shortcut_commands:
-            score = matcher.match(f"{name} {description}")
-            if score > 0:
-                yield Hit(
-                    score,
-                    matcher.highlight(name),
-                    partial(self._run_action, action),
-                    help=f"{description} ({shortcut})",
-                )
-
-        # Yield slash commands
-        for name, command, description in slash_commands:
-            score = matcher.match(f"{name} {command} {description}")
-            if score > 0:
-                yield Hit(
-                    score,
-                    matcher.highlight(f"{name} ({command})"),
-                    partial(self._run_slash_command, command),
-                    help=description,
-                )
-
-    def _run_action(self, action: str) -> None:
-        """Run a screen action."""
-        self.app.screen.run_action(action)
-
-    def _run_slash_command(self, command: str) -> None:
-        """Run a slash command."""
-        if hasattr(self.app, "_handle_command"):
-            self.app._handle_command(command)
-
-
 class CadQueryAgentApp(App):
     """Main CadQuery Agent TUI application."""
 
     TITLE = "CadQuery Agent"
-    COMMANDS = {CadQueryCommands}
     CSS = """
     Screen {
         background: $surface;
@@ -199,23 +152,17 @@ class CadQueryAgentApp(App):
     }
     """
 
-    # App-level bindings always show in footer regardless of focus
+    # Minimal bindings that don't conflict with emacs-style input editing
+    # Most actions available via command palette (Ctrl+P) or /commands
     BINDINGS = [
         Binding("f1", "help", "Help"),
         Binding("f5", "rerender", "Render"),
-        Binding("ctrl+e", "toggle_edit", "Edit"),
-        Binding("ctrl+r", "regenerate", "Regen"),
-        Binding("ctrl+s", "save", "Save"),
-        Binding("ctrl+v", "evaluate", "Eval"),
-        Binding("ctrl+x", "export", "Export"),
-        Binding("ctrl+b", "rollback", "Rollback"),
-        Binding("ctrl+n", "new_project", "New"),
-        Binding("ctrl+o", "open_in_editor", "ExtEdit"),
-        Binding("ctrl+q", "quit", "Quit"),
         Binding("escape", "cancel", "Cancel"),
-        Binding("alt+left", "prev_iteration", "◀", show=False),
-        Binding("alt+right", "next_iteration", "▶", show=False),
+        Binding("ctrl+p", "command_palette", "Commands"),
     ]
+
+    # Command palette provider
+    COMMANDS = {AppCommands}
 
     SCREENS = {
         "main": MainScreen,
@@ -266,74 +213,77 @@ class CadQueryAgentApp(App):
         """Set up the application on mount."""
         self.push_screen(MainScreen(project=self.project))
 
-    # App-level actions that delegate to MainScreen
+    # Actions bound to keyboard shortcuts (must keep action_ prefix for bindings)
     def action_help(self) -> None:
         """Show help screen."""
-        self.push_screen("help")
+        self._do_help()
 
     def action_rerender(self) -> None:
         """Re-render current code."""
-        main_screen = self._get_main_screen()
-        if main_screen:
-            main_screen.action_rerender()
-
-    def action_toggle_edit(self) -> None:
-        """Toggle code edit mode."""
-        main_screen = self._get_main_screen()
-        if main_screen:
-            main_screen.action_toggle_edit()
-
-    def action_save(self) -> None:
-        """Save current project."""
-        self._save_project()
-
-    def action_evaluate(self) -> None:
-        """Run design evaluation."""
-        main_screen = self._get_main_screen()
-        if main_screen:
-            main_screen.action_evaluate()
-
-    def action_new_project(self) -> None:
-        """Start a new project."""
-        main_screen = self._get_main_screen()
-        if main_screen:
-            main_screen.action_new_project()
+        self._do_rerender()
 
     def action_cancel(self) -> None:
         """Cancel current operation."""
         self._cancel_task()
 
-    def action_prev_iteration(self) -> None:
+    # Command palette actions (private to avoid auto-discovery)
+    def _do_help(self) -> None:
+        """Show help screen."""
+        self.push_screen("help")
+
+    def _do_rerender(self) -> None:
+        """Re-render current code."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_rerender()
+
+    def _do_toggle_edit(self) -> None:
+        """Toggle code edit mode."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_toggle_edit()
+
+    def _do_save(self) -> None:
+        """Save current project."""
+        self._save_project()
+
+    def _do_evaluate(self) -> None:
+        """Run design evaluation."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_evaluate()
+
+    def _do_new_project(self) -> None:
+        """Start a new project."""
+        main_screen = self._get_main_screen()
+        if main_screen:
+            main_screen.action_new_project()
+
+    def _do_prev_iteration(self) -> None:
         """Navigate to previous iteration."""
         main_screen = self._get_main_screen()
         if main_screen:
             main_screen.action_prev_iteration()
 
-    def action_next_iteration(self) -> None:
+    def _do_next_iteration(self) -> None:
         """Navigate to next iteration."""
         main_screen = self._get_main_screen()
         if main_screen:
             main_screen.action_next_iteration()
 
-    def action_regenerate(self) -> None:
+    def _do_regenerate(self) -> None:
         """Regenerate current design."""
         main_screen = self._get_main_screen()
         if main_screen:
             main_screen.action_regenerate()
 
-    def action_export(self) -> None:
-        """Export model."""
-        main_screen = self._get_main_screen()
-        if main_screen:
-            main_screen.action_export()
-
-    def action_rollback(self) -> None:
+    def _do_rollback(self) -> None:
         """Rollback to viewed iteration."""
         main_screen = self._get_main_screen()
         if main_screen:
             main_screen.action_rollback()
 
-    def action_open_in_editor(self) -> None:
+    def _do_open_in_editor(self) -> None:
         """Open code in external editor."""
         main_screen = self._get_main_screen()
         if main_screen:
