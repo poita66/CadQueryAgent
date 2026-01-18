@@ -375,7 +375,8 @@ class IterationExplorer(Widget):
     def on_mount(self) -> None:
         """Update display on mount and focus self."""
         self._update_display()
-        self.focus()
+        # Focus after mount completes to ensure widget is ready
+        self.call_later(self.focus)
 
     def _format_iteration_info(self) -> str:
         """Format the iteration counter."""
