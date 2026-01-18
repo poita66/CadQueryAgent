@@ -211,19 +211,12 @@ class MainScreen(Screen):
             self._refresh_viewed_iteration()
 
     def action_rollback(self) -> None:
-        """Rollback to the currently viewed iteration."""
-        if self.project.iteration_count == 0:
-            self.app.notify("No iterations to rollback", severity="warning")
-        elif self.project.is_viewing_latest:
-            self.app.notify(
-                "Navigate to a previous iteration first (use Previous Iteration command)",
-                severity="warning",
-            )
-        else:
-            viewed_num = self.project.viewed_index + 1
-            self.project.rollback_to_viewed()
+        """Undo the last iteration, reverting to the previous one."""
+        if self.project.rollback_last():
             self._refresh_viewed_iteration()
-            self.app.notify(f"Rolled back to iteration {viewed_num}")
+            self.app.notify(f"Rolled back to iteration {self.project.iteration_count}")
+        else:
+            self.app.notify("Nothing to rollback", severity="warning")
 
     def _refresh_viewed_iteration(self) -> None:
         """Refresh the display for the currently viewed iteration."""

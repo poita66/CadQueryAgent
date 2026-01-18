@@ -1,11 +1,11 @@
 """Data models for CadQuery Agent."""
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any
-import uuid
 
 
 class ViewType(str, Enum):
@@ -167,6 +167,19 @@ class Project:
             self.iterations = self.iterations[: idx + 1]
             self._viewed_index = -1  # Now viewing latest
             self.updated_at = datetime.now()
+
+    def rollback_last(self) -> bool:
+        """Undo the last iteration, reverting to the previous one.
+
+        Returns:
+            True if rollback was successful, False if no iterations to rollback.
+        """
+        if len(self.iterations) <= 1:
+            return False
+        self.iterations.pop()
+        self._viewed_index = -1  # View the new latest
+        self.updated_at = datetime.now()
+        return True
 
     def add_iteration(
         self,

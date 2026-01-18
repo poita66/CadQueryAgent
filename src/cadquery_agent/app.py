@@ -38,6 +38,7 @@ from cadquery_agent.tui.screens.main import MainScreen
 from cadquery_agent.tui.widgets import (
     EvaluationRetryDialog,
     InputPrompt,
+    IterationExplorerDialog,
     ProgressDialog,
     TimeoutDialog,
 )
@@ -54,6 +55,9 @@ class AppCommands(Provider):
             ("New Project", "Start a new project", app._do_new_project),
             ("Save Project", "Save current project", app._do_save),
             ("List Projects", "Browse and load saved projects", app._list_projects),
+            ("Explore Iterations", "Browse iteration history", app._do_explore_iterations),
+            ("Previous Iteration", "View previous iteration", app._do_prev_iteration),
+            ("Next Iteration", "View next iteration", app._do_next_iteration),
             ("Re-render", "Re-render current code", app._do_rerender),
             ("Regenerate", "Regenerate design from scratch", app._do_regenerate),
             ("Toggle Edit Mode", "Edit code directly", app._do_toggle_edit),
@@ -63,9 +67,6 @@ class AppCommands(Provider):
             ("Export STEP", "Export model as STEP file", lambda: app._export_model("step")),
             ("Export STL", "Export model as STL file", lambda: app._export_model("stl")),
             ("Export Python", "Export code as Python file", lambda: app._export_model("py")),
-            ("Rollback", "Rollback to viewed iteration", app._do_rollback),
-            ("Previous Iteration", "View previous iteration", app._do_prev_iteration),
-            ("Next Iteration", "View next iteration", app._do_next_iteration),
             ("Help", "Show help", app._do_help),
             ("Quit", "Exit the application", app.exit),
         ]
@@ -278,11 +279,36 @@ class CadQueryAgentApp(App):
         if main_screen:
             main_screen.action_regenerate()
 
-    def _do_rollback(self) -> None:
-        """Rollback to viewed iteration."""
+    def _do_explore_iterations(self) -> None:
+        """Open the iteration explorer dialog."""
+        if self.project.iteration_count == 0:
+            self.notify("No iterations to explore", severity="warning")
+            return
+        self.run_worker(self._show_iteration_explorer(), exclusive=True)
+
+    async def _show_iteration_explorer(self) -> None:
+        """Show the iteration explorer dialog and handle result."""
+        result = await self.push_screen_wait(IterationExplorerDialog(self.project))
+
+        if result == "cancel":
+            return
+
         main_screen = self._get_main_screen()
-        if main_screen:
-            main_screen.action_rollback()
+        if not main_screen:
+            return
+
+        if result.startswith("select:"):
+            # View the selected iteration
+            index = int(result.split(":")[1])
+            self.project.set_viewed_index(index)
+            main_screen._refresh_viewed_iteration()
+        elif result.startswith("rollback:"):
+            # Rollback to the selected iteration
+            index = int(result.split(":")[1])
+            self.project.set_viewed_index(index)
+            self.project.rollback_to_viewed()
+            main_screen._refresh_viewed_iteration()
+            self.notify(f"Rolled back to iteration {index + 1}")
 
     def _do_open_in_editor(self) -> None:
         """Open code in external editor."""
